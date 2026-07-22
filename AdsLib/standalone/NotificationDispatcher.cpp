@@ -153,17 +153,15 @@ void NotificationDispatcher::Run()
 				}
 				const auto notification = Find(sample.hNotify);
 				if (notification) {
-					if (sample.size !=
-					    notification->Size()) {
+					if (sample.size > notification->Capacity()) {
 						LOG_WARN(
 							"Notification sample size: "
 							<< sample.size
-							<< " doesn't match: "
-							<< notification->Size());
+							<< " exceeds buffer: "
+							<< notification->Capacity());
 						goto cleanup;
 					}
-					notification->Notify(stamp.timestamp,
-							     ring);
+					notification->Notify(stamp.timestamp, ring, sample.size);
 				} else {
 					LOG_WARN("Unhandled Notification: 0x"
 						 << std::hex << sample.hNotify);
