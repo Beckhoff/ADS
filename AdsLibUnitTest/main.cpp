@@ -16,6 +16,7 @@
 #include <functional>
 #include <iostream>
 #include <limits>
+#include <stdexcept>
 #include <thread>
 #include <vector>
 
@@ -368,6 +369,16 @@ static void DispatchCallback(const AmsAddr *, const AdsNotificationHeader *,
 	++g_NumDispatched;
 }
 
+static size_t g_NumEntered = 0;
+static void ThrowingCallback(const AmsAddr *, const AdsNotificationHeader *,
+			     uint32_t)
+{
+	if (1 == ++g_NumEntered) {
+		throw std::runtime_error("notification callback failed");
+	}
+	++g_NumDispatched;
+}
+
 struct TestNotificationDispatcher : test_base<TestNotificationDispatcher> {
 	static const uint32_t HNOTIFY = 0xdeadbeef;
 	std::ostream &out;
@@ -421,6 +432,20 @@ struct TestNotificationDispatcher : test_base<TestNotificationDispatcher> {
 		}
 	}
 
+	/** one well formed stream carrying a single one byte sample */
+	static void FeedGood(NotificationDispatcher &dispatcher)
+	{
+		auto good = Payload(0, 1, 1, HNOTIFY, 1);
+		good.push_back(0xa5);
+		const auto length = static_cast<uint32_t>(good.size());
+		/** patch cbLength now that we know how long the stream is */
+		const auto le = bhf::ads::htole(
+			length - static_cast<uint32_t>(sizeof(uint32_t)));
+		memcpy(good.data(), &le, sizeof(le));
+		Feed(dispatcher.ring, good, length);
+		dispatcher.Notify();
+	}
+
 	static bool WaitFor(const std::function<bool()> &done)
 	{
 		const auto deadline = std::chrono::steady_clock::now() +
@@ -462,18 +487,32 @@ struct TestNotificationDispatcher : test_base<TestNotificationDispatcher> {
 		     length);
 		dispatcher.Notify();
 
-		auto good = Payload(0, 1, 1, HNOTIFY, 1);
-		good.push_back(0xa5);
-		const auto goodLength = static_cast<uint32_t>(good.size());
-		/** patch cbLength now that we know how long the stream is */
-		const auto le = bhf::ads::htole(
-			goodLength - static_cast<uint32_t>(sizeof(uint32_t)));
-		memcpy(good.data(), &le, sizeof(le));
-		Feed(dispatcher.ring, good, goodLength);
-		dispatcher.Notify();
+		FeedGood(dispatcher);
 
 		return WaitFor([]() { return 1 == g_NumDispatched; }) &&
 		       !dispatcher.ring.BytesAvailable();
+	}
+
+	/** The callback belongs to the user and runs on our thread, so a
+	 * throw used to end the process through std::terminate. One failed
+	 * callback must cost that notification and nothing else.
+	 */
+	void testThrowingCallback(const std::string &)
+	{
+		NotificationDispatcher dispatcher{ NeverDelete };
+		g_NumDispatched = 0;
+		g_NumEntered = 0;
+		dispatcher.Emplace(HNOTIFY, std::make_shared<Notification>(
+						    &ThrowingCallback, 0, 1,
+						    AmsAddr{}, 0));
+
+		FeedGood(dispatcher);
+		FeedGood(dispatcher);
+
+		/** the first callback threw, the second one has to arrive */
+		fructose_assert(WaitFor([]() { return 1 == g_NumDispatched; }));
+		fructose_assert(2 == g_NumEntered);
+		fructose_assert(!dispatcher.ring.BytesAvailable());
 	}
 
 	void testTruncatedNotification(const std::string &)
@@ -611,6 +650,9 @@ int main()
 	failedTests += symbolEntryTest.run();
 
 	TestNotificationDispatcher dispatcherTest(errorstream);
+	dispatcherTest.add_test(
+		"testThrowingCallback",
+		&TestNotificationDispatcher::testThrowingCallback);
 	dispatcherTest.add_test(
 		"testTruncatedNotification",
 		&TestNotificationDispatcher::testTruncatedNotification);

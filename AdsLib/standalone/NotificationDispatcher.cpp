@@ -162,8 +162,23 @@ void NotificationDispatcher::Run()
 							<< notification->Size());
 						goto cleanup;
 					}
-					notification->Notify(stamp.timestamp,
-							     ring);
+					/** Notify() drains the sample from the
+					 * ring before it calls the user, so a
+					 * throw leaves our bookkeeping intact
+					 * and we can carry on with the next
+					 * sample.
+					 */
+					try {
+						notification->Notify(
+							stamp.timestamp, ring);
+					} catch (const std::exception &e) {
+						LOG_ERROR(
+							"Notification callback failed: "
+							<< e.what());
+					} catch (...) {
+						LOG_ERROR(
+							"Notification callback failed");
+					}
 				} else {
 					LOG_WARN("Unhandled Notification: 0x"
 						 << std::hex << sample.hNotify);
