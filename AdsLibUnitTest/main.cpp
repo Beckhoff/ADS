@@ -5,6 +5,7 @@
 
 #include <AdsLib.h>
 
+#include "AmsConnection.h"
 #include "Frame.h"
 #include "NotificationDispatcher.h"
 #include "RingBuffer.h"
@@ -514,6 +515,34 @@ struct TestNotificationDispatcher : test_base<TestNotificationDispatcher> {
 	}
 };
 
+struct TestAmsResponse : test_base<TestAmsResponse> {
+	std::ostream &out;
+
+	TestAmsResponse(std::ostream &outstream)
+		: out(outstream)
+	{
+	}
+
+	/** AmsConnection::Write() publishes the invokeId and then releases
+	 * the slot again when the send came up short. If Release() leaves
+	 * the invokeId behind, GetPending() matches a late response against
+	 * a slot whose request pointer is gone and ReceiveFrame() walks it.
+	 */
+	void testReleaseFreesTheSlot(const std::string &)
+	{
+		static const AmsAddr destination{};
+		AmsRequest request{ destination, 30000, 2 };
+		AmsResponse testee;
+
+		testee.request.store(&request);
+		testee.invokeId.store(0xdeadbeef);
+
+		testee.Release();
+		fructose_assert(nullptr == testee.request.load());
+		fructose_assert(0 == testee.invokeId.load());
+	}
+};
+
 int main()
 {
 	std::ostream &errorstream = std::cout;
@@ -527,6 +556,11 @@ int main()
 	TestIpV4 ipv4Test(errorstream);
 	ipv4Test.add_test("testComparsion", &TestIpV4::testComparsion);
 	failedTests += ipv4Test.run();
+
+	TestAmsResponse amsResponseTest(errorstream);
+	amsResponseTest.add_test("testReleaseFreesTheSlot",
+				 &TestAmsResponse::testReleaseFreesTheSlot);
+	failedTests += amsResponseTest.run();
 
 	TestFrame frameTest(errorstream);
 	frameTest.add_test("testPopBeyondEnd", &TestFrame::testPopBeyondEnd);

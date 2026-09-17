@@ -199,6 +199,12 @@ AmsResponse *AmsConnection::Reserve(AmsRequest *request, const uint16_t port)
 void AmsResponse::Release()
 {
 	wasWritten = false;
+	/** AmsConnection::Write() releases us when the send came up short,
+	 * and then the invokeId is still the one we published. Leaving it
+	 * behind lets GetPending() hand this slot out again, with a request
+	 * pointer we just cleared.
+	 */
+	invokeId.store(0);
 	request.store(nullptr);
 }
 
