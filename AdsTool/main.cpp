@@ -282,8 +282,9 @@ COMMANDS:
 		$ adstool 5.24.37.144.1.1 state
 		5
 
-		Set TwinCAT to CONFIG mode:
+		Switch TwinCAT to CONFIG mode by requesting RECONFIG (16).
 		$ adstool 5.24.37.144.1.1 state 16
+		$ adstool 5.24.37.144.1.1 --retry=60 state --compare 15
 
 		Wait about one minute for TwinCAT to report either RUN or CONFIG mode:
 		$ adstool 5.24.37.144.1.1 --retry=60 state --compare 5 15
