@@ -269,10 +269,14 @@ COMMANDS:
 		List all files with details from the /var/log folder and write the result to /tmp/output.txt
 		$ adstool 5.24.37.144.1.1 startprocess --directory=/var/log /usr/bin/ls "-l --all > /tmp/output.txt"
 
-	state [<value>]
+	state [--compare] [<value>...]
 		Read or write the ADS state of the device at AmsPort (default 10000).
 		ADS states are documented here:
 		https://infosys.beckhoff.com/english.php?content=../content/1033/tc3_adsdll2/117556747.html
+		Without a <value> the current state is printed. With one <value> that
+		state is requested. With --compare nothing is written, we exit 0 when
+		the current state is one of the given <value>s and non zero otherwise,
+		which is what makes --retry wait for a state.
 	examples:
 		Check if TwinCAT is in RUN:
 		$ adstool 5.24.37.144.1.1 state

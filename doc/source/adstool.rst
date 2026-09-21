@@ -178,9 +178,13 @@ Starts a new process <application> on the target device, optionally using the
 specified <commandline> and a different starting <directory>. For Windows
 targets, the --hidden flag can be used to hide the application window.
 
-state [<value>]
+state [--compare] [<value>...]
 """""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""
 Read or write the ADS state of the device at AmsPort (default 10000).
+Without a <value> the current state is printed. With one <value> that state is
+requested. With --compare nothing is written, we exit 0 when the current state
+is one of the given <value>s and non zero otherwise, which is what makes
+--retry wait for a state.
 ADS states are documented here:
 
 https://infosys.beckhoff.com/index.php?content=../content/1031/tcadswcf/html/tcadswcf.tcadsservice.enumerations.adsstate.html
