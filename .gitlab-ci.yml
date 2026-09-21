@@ -40,7 +40,7 @@ codestyle:
       when: never
     - when: on_success
 
-docker-image:
+.docker-image:
   image: ${CI_REGISTRY}/beckhoff/okinak:master
   stage: .pre
   parallel:
@@ -55,7 +55,35 @@ docker-image:
     - okinak build-native
 
 docker-image-build:
-  extends: docker-image
+  extends: .docker-image
+
+docker-image-plc:
+  extends: .docker-image
+  parallel:
+    matrix:
+      - BHF_CI_ARCH: ['amd64']
+
+build-plc:
+  stage: .pre
+  image: "${CI_REGISTRY_IMAGE}/plc:${CI_PIPELINE_ID}-amd64"
+  needs: [ 'docker-image-plc' ]
+  tags:
+    - amd64
+    - docker-v2
+  script:
+    - cd PLC-TestProject/
+    - tcsm build platform='["TwinCAT OS (x64-E)", "TwinCAT OS (ARMV8-A)"]'
+    - mv '_Boot/TwinCAT OS (ARMV8-A)' _Boot-arm64
+    - mv '_Boot/TwinCAT OS (x64-E)' _Boot-amd64
+  artifacts:
+    when: always
+    paths:
+    - PLC-TestProject/_Boot-amd64/
+    - PLC-TestProject/_Boot-arm64/
+
+docker-image:
+  extends: .docker-image
+  needs: [ 'build-plc' ]
 
 build-only:
   stage: build

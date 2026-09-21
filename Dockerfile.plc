@@ -1,0 +1,9 @@
+ARG REGISTRY_HOST
+FROM ${REGISTRY_HOST}/beckhoff/docker-bhf/trixie-slim:master
+
+RUN apt-get update && apt-get install --yes \
+    twincat-xae-plc \
+    twincat-xae-plc-lib-tc2-system \
+    twincat-xae-plc-lib-tc3-module \
+    twincat-xae-systemmanager \
+&& rm --force --recursive /var/lib/apt/lists/*
