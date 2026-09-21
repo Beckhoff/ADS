@@ -187,7 +187,7 @@ is one of the given <value>s and non zero otherwise, which is what makes
 --retry wait for a state.
 ADS states are documented here:
 
-https://infosys.beckhoff.com/index.php?content=../content/1031/tcadswcf/html/tcadswcf.tcadsservice.enumerations.adsstate.html
+https://infosys.beckhoff.com/english.php?content=../content/1033/tc3_adsdll2/117556747.html
 
 sysserv reconfig [--timeout=<seconds>]
 """""""""""""""""""""""""""""""""""""""""
