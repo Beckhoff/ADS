@@ -273,7 +273,8 @@ std::vector<RegistryEntry> RegFileParse(std::istream &input)
 	}
 
 	// try to detect CRLF line endings as std::getline will not automatically strip the trailing \r
-	if (version[version.length() - 1] == '\r') {
+	// getline() succeeds on an empty line, so check before indexing
+	if (!version.empty() && (version.back() == '\r')) {
 		PARSING_EXCEPTION(
 			"carriage return detected! Please ensure \\n (LF, unix) line endings instead of \\r\\n (CRLF, dos). You can use dos2unix to convert the file beforehand");
 	}
