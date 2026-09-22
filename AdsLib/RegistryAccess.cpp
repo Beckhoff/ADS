@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 /**
-   Copyright (c) 2022 Beckhoff Automation GmbH & Co. KG
+   Copyright (c) Beckhoff Automation GmbH & Co. KG
  */
 
 #include "RegistryAccess.h"
@@ -571,6 +571,10 @@ int RegistryAccess::Import(std::istream &is) const
 {
 	constexpr auto SYSTEMSERVICE_REGISTRY_INVALIDKEY = 1;
 	auto entries = RegFileParse(is);
+	if (entries.empty()) {
+		// Skip empty files with correct header
+		return 0;
+	}
 	const auto *key = &entries.front();
 	for (auto &next : entries) {
 		if (next.keyLen) {
