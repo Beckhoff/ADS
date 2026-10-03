@@ -5,7 +5,11 @@
 
 # Fail, rather than build adstool without Secure ADS.
 MESON_OPTIONS = -Dtls=enabled
+# tcadstool in the adstool package needs TwinCAT, the pkg.adstool.standalone
+# profile drops that package.
+ifneq ($(filter adstool,$(shell dh_listpackages)),)
 MESON_OPTIONS += -Dtcadsdll_include=/usr/include -Dtcadsdll_lib=/usr/lib
+endif
 
 override_dh_auto_configure:
 	dh_auto_configure -- $(MESON_OPTIONS)

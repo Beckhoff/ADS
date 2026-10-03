@@ -32,6 +32,17 @@ meson setup build
 ninja -C build
 ```
 
+Building Debian packages without TwinCAT
+========================================
+The `adstool` package ships `tcadstool`, which uses the TwinCAT router.
+Building it needs `libadscomm-dev`, which comes with TwinCAT. Without TwinCAT,
+build only `adstool-standalone` and `libads-dev` with the
+`pkg.adstool.standalone` build profile:
+
+```shell
+dpkg-buildpackage -b -us -uc -Ppkg.adstool.standalone
+```
+
 Prepare your target to run the example
 ======================================
 - Download your PLC project to your target e.g. "PLC-TestProject" of our GitHub repository.
