@@ -1,3 +1,15 @@
+adstool (113.0.37-1) trixie; urgency=medium
+
+  * RegistryAccess: don't index an empty version line
+  * RegistryAccess: handle empty import gracefully
+  * adstool: link the same ADS state reference as usage()
+  * AdsTool: be more clear about CONFIG and RECONFIG
+  * AdsTool: explain state --compare
+  * NotificationDispatcher: survive a throwing notification callback
+  * AmsResponse: clear the invokeId when releasing a slot
+
+ -- Patrick Bruenn <p.bruenn@beckhoff.com>  Thu, 22 Oct 2026 05:49:02 +0000
+
 adstool (113.0.36-1) trixie; urgency=medium
 
   * Log: keep the category index inside the array
