@@ -5,6 +5,7 @@
 
 #pragma once
 
+#include <cstdint>
 #include <string>
 
 namespace bhf
@@ -29,6 +30,17 @@ struct GatewayConfig {
 
 	/** hostname or IP address, optionally followed by ":<port>" */
 	std::string host;
+
+	/**
+	 * Timeout in ms for establishing the TCP connection, for all addresses
+	 * of host together. When it elapsed, AddLocalRoute() returns
+	 * ADSERR_CLIENT_SYNCTIMEOUT and AdsDevice throws an AdsException with
+	 * it. The default is longer than the 5000 ms of an ADS request on
+	 * purpose: it only has to cut short the minutes some operating systems
+	 * keep retrying, but slow links and targets that take a while to answer
+	 * still get through.
+	 */
+	uint32_t connectTmms = 20000;
 };
 }
 }

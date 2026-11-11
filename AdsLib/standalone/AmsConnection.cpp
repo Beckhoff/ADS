@@ -67,9 +67,10 @@ AmsConnection::DispatcherListGet(const VirtualConnection &connection)
 }
 
 AmsConnection::AmsConnection(Router &__router,
-			     const struct addrinfo *const destination)
+			     const struct addrinfo *const destination,
+			     const bhf::ads::GatewayConfig &gw)
 	: router(__router)
-	, socket(destination)
+	, socket(destination, gw.connectTmms)
 	, refCount(0)
 	, invokeId(0)
 	, ownIp(socket.Connect())

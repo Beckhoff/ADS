@@ -6,6 +6,7 @@
 #pragma once
 
 #include "AmsPort.h"
+#include "GatewayConfig.h"
 #include "Sockets.h"
 #include "Router.h"
 
@@ -67,8 +68,8 @@ struct AmsResponse {
 };
 
 struct AmsConnection {
-	AmsConnection(Router &__router,
-		      const struct addrinfo *destination = nullptr);
+	AmsConnection(Router &__router, const struct addrinfo *destination,
+		      const bhf::ads::GatewayConfig &gw);
 	~AmsConnection();
 
 	SharedDispatcher

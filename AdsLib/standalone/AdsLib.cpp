@@ -38,6 +38,8 @@ long AddLocalRoute(const AmsNetId ams, const GatewayConfig &gw)
 		return GetRouter().AddRoute(ams, gw);
 	} catch (const std::bad_alloc &) {
 		return GLOBALERR_NO_MEMORY;
+	} catch (const Socket::TimeoutEx &) {
+		return ADSERR_CLIENT_SYNCTIMEOUT;
 	} catch (const std::runtime_error &) {
 		return GLOBALERR_TARGET_PORT;
 	}

@@ -62,7 +62,7 @@ long AmsRouter::AddRoute(AmsNetId ams, const bhf::ads::GatewayConfig &gw)
 
 	try {
 		auto new_connection = std::unique_ptr<AmsConnection>(
-			new AmsConnection{ *this, hostAddresses.get() });
+			new AmsConnection{ *this, hostAddresses.get(), gw });
 		lock.lock();
 		connection_attempts.erase(ams);
 		connection_attempt_events.notify_all();

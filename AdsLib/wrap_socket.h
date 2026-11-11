@@ -9,6 +9,7 @@
 
 #if !(defined(_WIN32) && !defined(__CYGWIN__))
 #include <arpa/inet.h>
+#include <fcntl.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <netdb.h>
@@ -21,12 +22,24 @@ typedef int SOCKET;
 #define closesocket(X) ::close(X)
 #define WSACleanup()
 #define WSAGetLastError() errno
+#define WSASetLastError(X) (void)(errno = (X))
 #define WSAENOTSOCK EBADF
+#define WSAETIMEDOUT ETIMEDOUT
 #define CONNECTION_CLOSED ENOTCONN
 #define CONNECTION_ABORTED ECONNABORTED
+#define CONNECTION_IN_PROGRESS EINPROGRESS
 inline int InitSocketLibrary(void)
 {
 	return 0;
+}
+inline int SetNonBlocking(SOCKET sock, bool enable)
+{
+	const int flags = fcntl(sock, F_GETFL);
+	if (flags < 0) {
+		return flags;
+	}
+	return fcntl(sock, F_SETFL,
+		     enable ? (flags | O_NONBLOCK) : (flags & ~O_NONBLOCK));
 }
 #define NATIVE_SELECT(SOCK, READFDS, WRITEFDS, EXCEPTFDS, TIMEOUT) \
 	::select(SOCK, READFDS, WRITEFDS, EXCEPTFDS, TIMEOUT)
@@ -39,6 +52,11 @@ inline int InitSocketLibrary(void)
 	WSADATA wsaData;
 	return WSAStartup(0x0202, &wsaData);
 }
+inline int SetNonBlocking(SOCKET sock, bool enable)
+{
+	u_long mode = enable;
+	return ioctlsocket(sock, FIONBIO, &mode);
+}
 
 #define NATIVE_SELECT(SOCK, READFDS, WRITEFDS, EXCEPTFDS, TIMEOUT) \
 	::select(0, READFDS, WRITEFDS, EXCEPTFDS, TIMEOUT)
@@ -48,4 +66,5 @@ typedef int socklen_t;
 #define SHUT_RDWR SD_BOTH
 #define CONNECTION_CLOSED WSAESHUTDOWN
 #define CONNECTION_ABORTED WSAECONNABORTED
+#define CONNECTION_IN_PROGRESS WSAEWOULDBLOCK
 #endif

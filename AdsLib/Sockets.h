@@ -53,13 +53,21 @@ struct Socket {
 	const sockaddr *const m_DestAddr;
 	socklen_t m_DestAddrLen;
 
-	Socket(const struct addrinfo *host, int type);
+	Socket(const struct addrinfo *host, int type, uint32_t connectTmms = 0);
 	~Socket();
 	bool Select(timeval *timeout) const;
 };
 
 struct TcpSocket : Socket {
-	TcpSocket(const struct addrinfo *host);
+	/**
+	 * Connect to the first of the given addresses that accepts us.
+	 * @param[in] host pointer to a previously allocated list of
+	 *           "struct addrinfo" returned by getaddrinfo(3).
+	 * @param[in] connectTmms Timeout in ms for establishing the
+	 *           connection, for all addresses together.
+	 * @throw Socket::TimeoutEx if connectTmms elapsed
+	 */
+	TcpSocket(const struct addrinfo *host, uint32_t connectTmms);
 	uint32_t Connect() const;
 
 	/**
