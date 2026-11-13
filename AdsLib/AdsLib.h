@@ -207,5 +207,15 @@ long AddRemoteRoute(const std::string &remote, AmsNetId destNetId,
  * @return [ADS Return Code](https://infosys.beckhoff.com/content/1031/tcadscommon/html/ads_returncodes.htm?id=1666172286265530469)
  */
 long GetRemoteAddress(const std::string &remote, AmsNetId &netId);
+
+/**
+ * Read the fingerprint of the certificate, which a remote TwinCAT system uses
+ * for Secure ADS. With self-signed certificates, it identifies the system.
+ * @param[in] remote hostname or ip address of the remote TwinCAT system
+ * @param[out] fingerprint on success the SHA-256 of the certificate as hex
+ *             string is written here
+ * @return [ADS Return Code](https://infosys.beckhoff.com/content/1031/tcadscommon/html/ads_returncodes.htm?id=1666172286265530469)
+ */
+long GetRemoteFingerprint(const std::string &remote, std::string &fingerprint);
 }
 }

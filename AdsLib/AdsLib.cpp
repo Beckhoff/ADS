@@ -49,6 +49,7 @@ enum UdpTag : uint16_t {
 	NETID = 7,
 	ROUTENAME = 12,
 	USERNAME = 13,
+	FINGERPRINT = 18,
 };
 
 enum UdpServiceId : uint32_t {
@@ -206,6 +207,59 @@ long GetRemoteAddress(const std::string &remote, AmsNetId &netId)
 	}
 	memcpy(&netId, f.data(), sizeof(netId));
 	return 0;
+}
+
+long GetRemoteFingerprint(const std::string &remote, std::string &fingerprint)
+{
+	/** the response carries a lot more tags than our request */
+	Frame f{ 1024 };
+
+	const uint32_t tagCount = 0;
+	f.prepend(htole(tagCount));
+
+	const auto myAddr = AmsAddr{ {}, 0 };
+	f.prepend(&myAddr, sizeof(myAddr));
+
+	const auto status = SendRecv(remote, f, UdpServiceId::SERVERINFO);
+	if (status) {
+		return status;
+	}
+
+	// We expect at least the AmsAddr and count fields
+	if (sizeof(AmsAddr) + sizeof(uint32_t) > f.size()) {
+		LOG_ERROR(__FUNCTION__
+			  << "(): frame too short to be AMS response '0x"
+			  << std::hex << f.size() << "'\n");
+		return ADSERR_DEVICE_INVALIDSIZE;
+	}
+	f.remove(sizeof(AmsAddr));
+
+	auto count = f.pop_letoh<uint32_t>();
+	while (count--) {
+		if (sizeof(uint16_t) + sizeof(uint16_t) > f.size()) {
+			LOG_ERROR(__FUNCTION__
+				  << "(): frame too short for tag\n");
+			return ADSERR_DEVICE_INVALIDSIZE;
+		}
+		const auto tag = f.pop_letoh<uint16_t>();
+		const auto len = f.pop_letoh<uint16_t>();
+		if (len > f.size()) {
+			LOG_ERROR(__FUNCTION__
+				  << "(): response too short for tag length '0x"
+				  << std::hex << len << "'\n");
+			return ADSERR_DEVICE_INVALIDSIZE;
+		}
+		if (UdpTag::FINGERPRINT == tag) {
+			const auto data =
+				reinterpret_cast<const char *>(f.data());
+			fingerprint.assign(data, strnlen(data, len));
+			return 0;
+		}
+		f.remove(len);
+	}
+	LOG_ERROR(__FUNCTION__ << "(): '" << remote
+			       << "' reported no fingerprint\n");
+	return ADSERR_DEVICE_SRVNOTSUPP;
 }
 }
 }
