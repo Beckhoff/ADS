@@ -5,6 +5,7 @@
 
 #include <AdsLib.h>
 
+#include "AdsDevice.h"
 #include "AmsConnection.h"
 #include "Frame.h"
 #include "NotificationDispatcher.h"
@@ -16,7 +17,9 @@
 #include <functional>
 #include <iostream>
 #include <limits>
+#include <memory>
 #include <stdexcept>
+#include <system_error>
 #include <thread>
 #include <vector>
 
@@ -582,6 +585,172 @@ struct TestAmsResponse : test_base<TestAmsResponse> {
 	}
 };
 
+struct TestTcpSocket : test_base<TestTcpSocket> {
+	std::ostream &out;
+
+	TestTcpSocket(std::ostream &outstream)
+		: out(outstream)
+	{
+	}
+
+	/** a TCP socket bound to an ephemeral port on the loopback interface */
+	struct LoopbackPort {
+		SOCKET sock;
+		std::string address;
+
+		LoopbackPort()
+		{
+			InitSocketLibrary();
+			sockaddr_in addr;
+			memset(&addr, 0, sizeof(addr));
+			addr.sin_family = AF_INET;
+			addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+			socklen_t length = sizeof(addr);
+			sock = socket(AF_INET, SOCK_STREAM, 0);
+			if ((INVALID_SOCKET == sock) ||
+			    bind(sock, reinterpret_cast<sockaddr *>(&addr),
+				 length) ||
+			    getsockname(sock,
+					reinterpret_cast<sockaddr *>(&addr),
+					&length)) {
+				throw std::system_error(WSAGetLastError(),
+							std::system_category());
+			}
+			address = "127.0.0.1:" +
+				  std::to_string(ntohs(addr.sin_port));
+		}
+
+		~LoopbackPort()
+		{
+			closesocket(sock);
+			WSACleanup();
+		}
+
+		/** For up to backlog connections, the kernel completes the
+		 * handshake without anyone calling accept().
+		 */
+		void Listen(int backlog)
+		{
+			if (listen(sock, backlog)) {
+				throw std::system_error(WSAGetLastError(),
+							std::system_category());
+			}
+		}
+	};
+
+	/** TcpSocket keeps its descriptor to itself, but we want to know
+	 * whether it is blocking.
+	 */
+	struct Testee : TcpSocket {
+		Testee(const std::string &address, uint32_t connectTmms)
+			: TcpSocket(bhf::ads::GetListOfAddresses(address).get(),
+				    connectTmms)
+		{
+		}
+
+		bool IsBlocking() const
+		{
+#if !(defined(_WIN32) && !defined(__CYGWIN__))
+			return !(O_NONBLOCK & fcntl(m_Socket, F_GETFL));
+#else
+			/** Winsock has no way to read the mode back */
+			return true;
+#endif
+		}
+	};
+
+	/** Linux drops the SYN for a listener whose backlog is full, so
+	 * connecting there runs into our timeout. Other systems complete the
+	 * handshake anyway or refuse it, which is why only Linux runs the
+	 * tests using this.
+	 */
+	struct FullBacklog : LoopbackPort {
+		std::vector<std::unique_ptr<Testee> > connections;
+
+		FullBacklog()
+		{
+			Listen(0);
+			/** how many connections a backlog of 0 takes is up to
+			 * the kernel, the first timeout tells us it is full
+			 */
+			for (int i = 0; i < 16; ++i) {
+				try {
+					connections.push_back(
+						std::make_unique<Testee>(
+							address, 100));
+				} catch (const Socket::TimeoutEx &) {
+					return;
+				}
+			}
+			throw std::runtime_error("backlog never filled up");
+		}
+	};
+
+	/** we connect non-blocking, but everything else relies on getting a
+	 * blocking socket, just like before
+	 */
+	void testConnect(const std::string &)
+	{
+		LoopbackPort server;
+		server.Listen(1);
+
+		const Testee testee{ server.address, 1000 };
+		fructose_assert(testee.IsBlocking());
+		fructose_assert_eq(0x7F000001U, testee.Connect());
+	}
+
+	/** a refused connect() has to fail right away, rather than waiting
+	 * for the deadline or being mistaken for a timeout
+	 */
+	void testConnectRefused(const std::string &)
+	{
+		/** bound, but not listening, so the kernel refuses us */
+		const LoopbackPort closed;
+
+		const auto start = std::chrono::steady_clock::now();
+		fructose_assert_exception(Testee(closed.address, 10000),
+					  std::system_error);
+		fructose_assert(std::chrono::steady_clock::now() - start <
+				std::chrono::seconds(5));
+	}
+
+	void testConnectTimeout(const std::string &)
+	{
+		const FullBacklog server;
+
+		const auto start = std::chrono::steady_clock::now();
+		fructose_assert_exception(Testee(server.address, 200),
+					  Socket::TimeoutEx);
+		const auto elapsed = std::chrono::steady_clock::now() - start;
+		fructose_assert(elapsed >= std::chrono::milliseconds(200));
+		fructose_assert(elapsed < std::chrono::seconds(5));
+	}
+
+	/** the timeout has to make it from each public interface down to the
+	 * socket and come back as an ADS error code
+	 */
+	void testConnectTimeoutApi(const std::string &)
+	{
+		static const AmsNetId netId{ 192, 168, 0, 231, 1, 1 };
+		const FullBacklog server;
+		bhf::ads::GatewayConfig gw{ server.address };
+		gw.connectTmms = 100;
+
+		fructose_assert_eq(ADSERR_CLIENT_SYNCTIMEOUT,
+				   bhf::ads::AddLocalRoute(netId, gw));
+		fructose_assert_eq(ADSERR_CLIENT_SYNCTIMEOUT,
+				   AdsAddRouteEx(netId, server.address.c_str(),
+						 100));
+		try {
+			const AdsDevice device{ gw, netId, AMSPORT_R0_PLC_TC3 };
+			fructose_fail("AdsDevice connected to a full backlog");
+		} catch (const AdsException &ex) {
+			fructose_assert_eq(ADSERR_CLIENT_SYNCTIMEOUT,
+					   ex.errorCode);
+		}
+	}
+};
+
 int main()
 {
 	std::ostream &errorstream = std::cout;
@@ -669,6 +838,19 @@ int main()
 		"testEmptyNotification",
 		&TestNotificationDispatcher::testEmptyNotification);
 	failedTests += dispatcherTest.run();
+
+	TestTcpSocket tcpSocketTest(errorstream);
+	tcpSocketTest.add_test("testConnect", &TestTcpSocket::testConnect);
+	tcpSocketTest.add_test("testConnectRefused",
+			       &TestTcpSocket::testConnectRefused);
+#ifdef __linux__
+	/** see TestTcpSocket::FullBacklog, why these need Linux */
+	tcpSocketTest.add_test("testConnectTimeout",
+			       &TestTcpSocket::testConnectTimeout);
+	tcpSocketTest.add_test("testConnectTimeoutApi",
+			       &TestTcpSocket::testConnectTimeoutApi);
+#endif
+	failedTests += tcpSocketTest.run();
 
 	return failedTests;
 }
