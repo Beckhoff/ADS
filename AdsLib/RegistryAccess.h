@@ -52,7 +52,7 @@ struct RegistryEntry {
 };
 
 struct RegistryAccess {
-	RegistryAccess(const std::string &ipV4, AmsNetId netId, uint16_t port);
+	RegistryAccess(const GatewayConfig &gw, AmsNetId netId, uint16_t port);
 	std::vector<RegistryEntry> Enumerate(const RegistryEntry &key,
 					     const uint32_t regFlag,
 					     const size_t bufferSize) const;

@@ -13,7 +13,7 @@ namespace ads
 {
 
 struct SysServAccess {
-	SysServAccess(const std::string &gw, AmsNetId netid, uint16_t port);
+	SysServAccess(const GatewayConfig &gw, AmsNetId netid, uint16_t port);
 	long Reconfig(uint32_t timeout) const;
 
     private:

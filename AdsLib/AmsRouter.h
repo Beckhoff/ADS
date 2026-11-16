@@ -6,6 +6,7 @@
 #pragma once
 
 #include "AmsConnection.h"
+#include "GatewayConfig.h"
 #include <unordered_set>
 
 struct AmsRouter : Router {
@@ -24,7 +25,7 @@ struct AmsRouter : Router {
 
 	[[deprecated]]
 	long AddRoute(AmsNetId ams, const IpV4 &ip);
-	long AddRoute(AmsNetId ams, const std::string &host);
+	long AddRoute(AmsNetId ams, const bhf::ads::GatewayConfig &gw);
 	void DelRoute(const AmsNetId &ams);
 	AmsConnection *GetConnection(const AmsNetId &pAddr);
 	long AdsRequest(AmsRequest &request);

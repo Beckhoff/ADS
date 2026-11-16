@@ -13,7 +13,7 @@ enum ECADS_IOFFS_MASTER_DC_STAT : uint32_t {
 };
 
 struct MasterDcStatAccess {
-	MasterDcStatAccess(const std::string &gw, AmsNetId netId,
+	MasterDcStatAccess(const GatewayConfig &gw, AmsNetId netId,
 			   const uint16_t port);
 	long Activate() const;
 	long Deactivate() const;

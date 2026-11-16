@@ -86,7 +86,7 @@ static long ReadSysServState(const AdsDevice &device, AdsSysServState &state)
 	return status;
 }
 
-SysServAccess::SysServAccess(const std::string &gw, const AmsNetId netid,
+SysServAccess::SysServAccess(const GatewayConfig &gw, const AmsNetId netid,
 			     const uint16_t port)
 	: device(gw, netid, port ? port : 10000)
 {

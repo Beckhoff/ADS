@@ -39,7 +39,7 @@ struct ETYPE_EC_ULONG_CMD {
 };
 #pragma pack(pop)
 
-ECatAccess::ECatAccess(const std::string &gw, const AmsNetId netid,
+ECatAccess::ECatAccess(const GatewayConfig &gw, const AmsNetId netid,
 		       const uint16_t port)
 	: device(gw, netid, port ? port : uint16_t(AMSPORT_R0_IO))
 {

@@ -96,7 +96,7 @@ void SymbolEntry::WriteAsJSON(std::ostream &os) const
 	   << "}\n";
 }
 
-SymbolAccess::SymbolAccess(const std::string &gw, const AmsNetId netid,
+SymbolAccess::SymbolAccess(const GatewayConfig &gw, const AmsNetId netid,
 			   const uint16_t port)
 	: device(gw, netid, port ? port : uint16_t(AMSPORT_R0_PLC_TC3))
 {

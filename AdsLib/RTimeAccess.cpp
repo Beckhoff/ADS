@@ -33,7 +33,7 @@ namespace bhf
 {
 namespace ads
 {
-RTimeAccess::RTimeAccess(const std::string &gw, const AmsNetId netid,
+RTimeAccess::RTimeAccess(const GatewayConfig &gw, const AmsNetId netid,
 			 const uint16_t port)
 	: device(gw, netid, port ? port : 200)
 {

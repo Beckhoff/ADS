@@ -4,12 +4,13 @@
  */
 
 #include "AdsLib.h"
+#include "GatewayConfig.h"
 
 namespace bhf
 {
 namespace ads
 {
-long AddLocalRoute(AmsNetId, const char *)
+long AddLocalRoute(AmsNetId, const GatewayConfig &)
 {
 	return 0;
 }

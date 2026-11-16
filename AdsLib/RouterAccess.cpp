@@ -64,7 +64,7 @@ std::ostream &operator<<(std::ostream &os, const SearchPciSlotResNew &slot)
 		  << std::setw(16) << std::setfill('0') << address;
 }
 
-RouterAccess::RouterAccess(const std::string &gw, const AmsNetId netid,
+RouterAccess::RouterAccess(const GatewayConfig &gw, const AmsNetId netid,
 			   const uint16_t port)
 	: device(gw, netid, port ? port : 1)
 {

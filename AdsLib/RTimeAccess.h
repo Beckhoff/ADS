@@ -32,7 +32,7 @@ struct RTimeCpuLatency {
 };
 
 struct RTimeAccess {
-	RTimeAccess(const std::string &gw, AmsNetId netid, uint16_t port);
+	RTimeAccess(const GatewayConfig &gw, AmsNetId netid, uint16_t port);
 	RTimeCpuSettings ReadCpuSettings() const;
 	long SetSharedCores(uint32_t sharedCores) const;
 	long ShowLatency(uint32_t indexOffset) const;

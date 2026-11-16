@@ -30,6 +30,7 @@ set(LIB_HEADERS
         AmsRouter.h
         ECatAccess.h
         Frame.h
+        GatewayConfig.h
         LicenseAccess.h
         Log.h
         MasterDcStatAccess.h

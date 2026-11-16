@@ -11,6 +11,7 @@
 #include "standalone/AdsLib.h"
 #endif
 
+#include "GatewayConfig.h"
 #include "Sockets.h"
 
 #ifdef BHF_ADS_EXPORT_C
@@ -153,10 +154,11 @@ namespace ads
 /**
  * Add new ams route to target system
  * @param[in] ams address of the target system
- * @param[in] ip address of the target system
+ * @param[in] gw how to connect to the gateway, which routes to ams. Its
+ *            hostname or IP address is enough.
  * @return [ADS Return Code](https://infosys.beckhoff.com/content/1031/tcadscommon/html/ads_returncodes.htm?id=1666172286265530469)
  */
-long AddLocalRoute(AmsNetId ams, const char *ip);
+long AddLocalRoute(AmsNetId ams, const GatewayConfig &gw);
 
 /**
  * Delete ams route that had previously been added with AddLocalRoute().

@@ -8,17 +8,18 @@
 #include "AdsLib.h"
 #include <limits>
 
-static AmsNetId *AddRoute(AmsNetId ams, const char *ip)
+static AmsNetId *AddRoute(AmsNetId ams, const bhf::ads::GatewayConfig &gw)
 {
-	const auto error = bhf::ads::AddLocalRoute(ams, ip);
+	const auto error = bhf::ads::AddLocalRoute(ams, gw);
 	if (error) {
 		throw AdsException(error);
 	}
 	return new AmsNetId{ ams };
 }
 
-AdsDevice::AdsDevice(const std::string &ipV4, AmsNetId netId, uint16_t port)
-	: m_NetId(AddRoute(netId, ipV4.c_str()), { [](AmsNetId ams) {
+AdsDevice::AdsDevice(const bhf::ads::GatewayConfig &gw, AmsNetId netId,
+		     uint16_t port)
+	: m_NetId(AddRoute(netId, gw), { [](AmsNetId ams) {
 			  bhf::ads::DelLocalRoute(ams);
 			  return 0;
 		  } })

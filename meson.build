@@ -55,6 +55,7 @@ install_headers(
   'AdsLib/AmsRouter.h',
   'AdsLib/ECatAccess.h',
   'AdsLib/Frame.h',
+  'AdsLib/GatewayConfig.h',
   'AdsLib/LicenseAccess.h',
   'AdsLib/Log.h',
   'AdsLib/MasterDcStatAccess.h',

@@ -23,17 +23,17 @@ long AmsRouter::AddRoute(AmsNetId ams, const IpV4 &ip)
 	static_assert(sizeof(addr) == sizeof(ip),
 		      "Oops sizeof(IpV4) doesn't match sizeof(in_addr)");
 	memcpy(&addr, &ip.value, sizeof(addr));
-	return AddRoute(ams, std::string(inet_ntoa(addr)));
+	return AddRoute(ams, bhf::ads::GatewayConfig{ inet_ntoa(addr) });
 }
 
-long AmsRouter::AddRoute(AmsNetId ams, const std::string &host)
+long AmsRouter::AddRoute(AmsNetId ams, const bhf::ads::GatewayConfig &gw)
 {
 	/**
         DNS lookups are pretty time consuming, we shouldn't do them
         with a looked mutex! So instead we do the lookup first and
         use the results, later.
      */
-	auto hostAddresses = bhf::ads::GetListOfAddresses(host, "48898");
+	auto hostAddresses = bhf::ads::GetListOfAddresses(gw.host, "48898");
 
 	std::unique_lock<std::recursive_mutex> lock(mutex);
 

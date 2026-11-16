@@ -5,6 +5,7 @@
 
 #include "AdsLib.h"
 #include "AmsRouter.h"
+#include "GatewayConfig.h"
 
 static AmsRouter &GetRouter()
 {
@@ -31,10 +32,10 @@ namespace bhf
 {
 namespace ads
 {
-long AddLocalRoute(const AmsNetId ams, const char *ip)
+long AddLocalRoute(const AmsNetId ams, const GatewayConfig &gw)
 {
 	try {
-		return GetRouter().AddRoute(ams, ip);
+		return GetRouter().AddRoute(ams, gw);
 	} catch (const std::bad_alloc &) {
 		return GLOBALERR_NO_MEMORY;
 	} catch (const std::runtime_error &) {

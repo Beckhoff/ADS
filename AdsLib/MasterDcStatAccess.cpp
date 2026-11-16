@@ -12,7 +12,7 @@ namespace ads
 {
 #define ECADS_IGRP_MASTER_DC_STAT 0x2f
 
-MasterDcStatAccess::MasterDcStatAccess(const std::string &gw, AmsNetId netId,
+MasterDcStatAccess::MasterDcStatAccess(const GatewayConfig &gw, AmsNetId netId,
 				       const uint16_t port)
 	: device(gw, netId, port ? port : uint16_t(0xffff))
 {

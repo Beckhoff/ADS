@@ -95,7 +95,7 @@ struct TcLicenseOnlineInfo {
 	}
 };
 
-LicenseAccess::LicenseAccess(const std::string &gw, const AmsNetId netid,
+LicenseAccess::LicenseAccess(const GatewayConfig &gw, const AmsNetId netid,
 			     const uint16_t port)
 	: device(gw, netid, port ? port : 30)
 {

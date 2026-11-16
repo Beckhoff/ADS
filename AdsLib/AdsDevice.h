@@ -7,6 +7,7 @@
 
 #include "AdsException.h"
 #include "AdsDef.h"
+#include "GatewayConfig.h"
 #include "wrap_endian.h"
 #include <cstdint>
 #include <functional>
@@ -54,7 +55,12 @@ using AdsResource = std::unique_ptr<T, ResourceDeleter<T> >;
 using AdsHandle = AdsResource<uint32_t>;
 
 struct AdsDevice {
-	AdsDevice(const std::string &ipV4, AmsNetId netId, uint16_t port);
+	/**
+	 * @param[in] gw how to connect to the gateway, which routes to netId.
+	 *            Its hostname or IP address is enough.
+	 */
+	AdsDevice(const bhf::ads::GatewayConfig &gw, AmsNetId netId,
+		  uint16_t port);
 
 	DeviceInfo GetDeviceInfo() const;
 

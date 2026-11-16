@@ -505,9 +505,9 @@ std::ostream &RegistryEntry::Write(std::ostream &os) const
 	return os << '\n';
 }
 
-RegistryAccess::RegistryAccess(const std::string &ipV4, AmsNetId netId,
+RegistryAccess::RegistryAccess(const GatewayConfig &gw, AmsNetId netId,
 			       uint16_t port)
-	: device(ipV4, netId, port ? port : 10000)
+	: device(gw, netId, port ? port : 10000)
 {
 }
 
