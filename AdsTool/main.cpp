@@ -9,6 +9,7 @@
 #include "AdsLib.h"
 #include "MasterDcStatAccess.h"
 #include "ECatAccess.h"
+#include "GatewayConfig.h"
 #include "LicenseAccess.h"
 #include "Log.h"
 #include "RegistryAccess.h"
@@ -348,8 +349,8 @@ COMMANDS:
 	exit(!errorMessage.empty());
 }
 
-typedef int (*CommandFunc)(const AmsNetId, const uint16_t, const std::string &,
-			   bhf::Commandline &);
+typedef int (*CommandFunc)(const AmsNetId, const uint16_t,
+			   const bhf::ads::GatewayConfig &, bhf::Commandline &);
 using CommandMap = std::map<const std::string, CommandFunc>;
 
 int RunAddRoute(const std::string &remote, bhf::Commandline &args)
@@ -369,8 +370,8 @@ int RunAddRoute(const std::string &remote, bhf::Commandline &args)
 		params.Get<std::string>("--password"));
 }
 
-int RunDCDiag(const AmsNetId netid, const uint16_t port, const std::string &gw,
-	      bhf::Commandline &args)
+int RunDCDiag(const AmsNetId netid, const uint16_t port,
+	      const bhf::ads::GatewayConfig &gw, bhf::Commandline &args)
 {
 	const auto command = args.Pop<std::string>(
 		"dc-diag command is missing (activate, deactivate, clear, print)");
@@ -391,8 +392,8 @@ int RunDCDiag(const AmsNetId netid, const uint16_t port, const std::string &gw,
 	return -1;
 }
 
-int RunECat(const AmsNetId netid, const uint16_t port, const std::string &gw,
-	    bhf::Commandline &args)
+int RunECat(const AmsNetId netid, const uint16_t port,
+	    const bhf::ads::GatewayConfig &gw, bhf::Commandline &args)
 {
 	const auto command =
 		args.Pop<std::string>("ecat command is missing (list)");
@@ -407,8 +408,8 @@ int RunECat(const AmsNetId netid, const uint16_t port, const std::string &gw,
 	return -1;
 }
 
-int RunFile(const AmsNetId netid, const uint16_t port, const std::string &gw,
-	    bhf::Commandline &args)
+int RunFile(const AmsNetId netid, const uint16_t port,
+	    const bhf::ads::GatewayConfig &gw, bhf::Commandline &args)
 {
 	const auto command = args.Pop<std::string>("file command is missing");
 	auto device = AdsDevice{ gw, netid, port ? port : uint16_t(10000) };
@@ -489,7 +490,7 @@ int RunFile(const AmsNetId netid, const uint16_t port, const std::string &gw,
 }
 
 int RunRegistry(const AmsNetId netid, const uint16_t port,
-		const std::string &gw, bhf::Commandline &args)
+		const bhf::ads::GatewayConfig &gw, bhf::Commandline &args)
 {
 	const auto command =
 		args.Pop<std::string>("registry command is missing");
@@ -512,8 +513,8 @@ int RunRegistry(const AmsNetId netid, const uint16_t port,
 	return -1;
 }
 
-int RunLicense(const AmsNetId netid, const uint16_t port, const std::string &gw,
-	       bhf::Commandline &args)
+int RunLicense(const AmsNetId netid, const uint16_t port,
+	       const bhf::ads::GatewayConfig &gw, bhf::Commandline &args)
 {
 	auto device = bhf::ads::LicenseAccess{ gw, netid, port };
 	const auto command = args.Pop<std::string>();
@@ -541,8 +542,8 @@ int RunNetId(const std::string &remote)
 	return 0;
 }
 
-int RunPCIScan(const AmsNetId netid, const uint16_t port, const std::string &gw,
-	       bhf::Commandline &args)
+int RunPCIScan(const AmsNetId netid, const uint16_t port,
+	       const bhf::ads::GatewayConfig &gw, bhf::Commandline &args)
 {
 	const auto device = bhf::ads::RouterAccess{ gw, netid, port };
 	auto pciId = args.Pop<uint64_t>("pciscan pci_id is missing");
@@ -554,8 +555,8 @@ int RunPCIScan(const AmsNetId netid, const uint16_t port, const std::string &gw,
 	return device.PciScan(pciId, std::cout);
 }
 
-int RunPLC(const AmsNetId netid, const uint16_t port, const std::string &gw,
-	   bhf::Commandline &args)
+int RunPLC(const AmsNetId netid, const uint16_t port,
+	   const bhf::ads::GatewayConfig &gw, bhf::Commandline &args)
 {
 	auto device = bhf::ads::SymbolAccess{ gw, netid, port };
 	const auto command = args.Pop<std::string>("plc command is missing");
@@ -577,8 +578,8 @@ int RunPLC(const AmsNetId netid, const uint16_t port, const std::string &gw,
 	return -1;
 }
 
-int RunRTime(const AmsNetId netid, const uint16_t port, const std::string &gw,
-	     bhf::Commandline &args)
+int RunRTime(const AmsNetId netid, const uint16_t port,
+	     const bhf::ads::GatewayConfig &gw, bhf::Commandline &args)
 {
 	const auto command = args.Pop<std::string>("rtime command is missing");
 	auto device = bhf::ads::RTimeAccess{ gw, netid, port };
@@ -597,8 +598,8 @@ int RunRTime(const AmsNetId netid, const uint16_t port, const std::string &gw,
 		return -1;
 	}
 }
-int RunSysServ(const AmsNetId netid, const uint16_t port, const std::string &gw,
-	       bhf::Commandline &args)
+int RunSysServ(const AmsNetId netid, const uint16_t port,
+	       const bhf::ads::GatewayConfig &gw, bhf::Commandline &args)
 {
 	const auto command =
 		args.Pop<std::string>("sysserv command is missing (reconfig)");
@@ -617,8 +618,8 @@ int RunSysServ(const AmsNetId netid, const uint16_t port, const std::string &gw,
 			       << "'\n");
 	return -1;
 }
-int RunRaw(const AmsNetId netid, const uint16_t port, const std::string &gw,
-	   bhf::Commandline &args)
+int RunRaw(const AmsNetId netid, const uint16_t port,
+	   const bhf::ads::GatewayConfig &gw, bhf::Commandline &args)
 {
 	bhf::ParameterList params = {
 		{ "--read" },
@@ -674,7 +675,7 @@ int RunRaw(const AmsNetId netid, const uint16_t port, const std::string &gw,
 }
 
 int RunStartProcess(const AmsNetId netid, const uint16_t port,
-		    const std::string &gw, bhf::Commandline &args)
+		    const bhf::ads::GatewayConfig &gw, bhf::Commandline &args)
 {
 	auto device = AdsDevice{ gw, netid, port ? port : uint16_t(10000) };
 
@@ -745,8 +746,8 @@ int RunStartProcess(const AmsNetId netid, const uint16_t port,
 	return status;
 }
 
-int RunState(const AmsNetId netid, const uint16_t port, const std::string &gw,
-	     bhf::Commandline &args)
+int RunState(const AmsNetId netid, const uint16_t port,
+	     const bhf::ads::GatewayConfig &gw, bhf::Commandline &args)
 {
 	bhf::ParameterList params = {
 		{ "--compare", true },
@@ -816,8 +817,8 @@ int Write(const AdsDevice &device, const AdsHandle &handle,
 	return status;
 }
 
-int RunVar(const AmsNetId netid, const uint16_t port, const std::string &gw,
-	   bhf::Commandline &args)
+int RunVar(const AmsNetId netid, const uint16_t port,
+	   const bhf::ads::GatewayConfig &gw, bhf::Commandline &args)
 {
 	bhf::ParameterList params = {
 		{ "--type" },
@@ -964,6 +965,8 @@ int ParseCommand(int argc, const char *argv[])
 	};
 	args.Parse(global);
 
+	const auto gw =
+		bhf::ads::GatewayConfig{ global.Get<std::string>("--gw") };
 	const auto retries = global.Get<size_t>("--retry", 0);
 	const auto localNetId = global.Get<std::string>("--localams");
 	if (!localNetId.empty()) {
@@ -992,8 +995,8 @@ int ParseCommand(int argc, const char *argv[])
 	};
 	const auto it = commands.find(cmd);
 	if (it != commands.end()) {
-		return Run(std::bind(it->second, make_AmsNetId(netId), port,
-				     global.Get<std::string>("--gw"), args),
+		return Run(std::bind(it->second, make_AmsNetId(netId), port, gw,
+				     args),
 			   retries);
 	}
 	usage(std::string{ "Unknown command >" } + cmd + "<\n");
