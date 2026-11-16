@@ -47,6 +47,7 @@ USAGE:
 	port: AmsPort if omitted the default is command specific
 
 OPTIONS:
+	--connect-timeout=<ms> Give up connecting to --gw after <ms> milliseconds (standalone mode only, default: 20000)
 	--gw=<hostname> or IP address of your AmsNetId target (mandatory in standalone mode)
 	--help Show this message on stdout
 	--localams=<netid> Specify your own AmsNetId (by default derived from local IP + ".1.1")
@@ -958,15 +959,14 @@ int ParseCommand(int argc, const char *argv[])
 	LOG_VERBOSE("NetId>" << netId << "< port>" << port << "<\n");
 
 	bhf::ParameterList global = {
-		{ "--gw" },
-		{ "--localams" },
-		{ "--log-level" },
-		{ "--retry" },
+		{ "--connect-timeout" }, { "--gw" },	{ "--localams" },
+		{ "--log-level" },	 { "--retry" },
 	};
 	args.Parse(global);
 
-	const auto gw =
-		bhf::ads::GatewayConfig{ global.Get<std::string>("--gw") };
+	auto gw = bhf::ads::GatewayConfig{ global.Get<std::string>("--gw") };
+	gw.connectTmms =
+		global.Get<uint32_t>("--connect-timeout", gw.connectTmms);
 	const auto retries = global.Get<size_t>("--retry", 0);
 	const auto localNetId = global.Get<std::string>("--localams");
 	if (!localNetId.empty()) {

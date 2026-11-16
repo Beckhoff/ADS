@@ -23,6 +23,12 @@ system. <port> is optional, its default depends on the <command>.
 OPTIONS
 =======
 
+--connect-timeout=<ms>
+""""""""""""""""""""""
+Give up connecting to --gw after <ms> milliseconds, by default after 20000 ms.
+The operating system might give up earlier on its own. tcadstool ignores this
+option, because the TwinCAT router manages its connections itself.
+
 --gw=<hostname>
 """""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""
 Hostname or IP address of your AmsNetId target (mandatory in standalone mode)
