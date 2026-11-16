@@ -18,6 +18,19 @@
 extern "C" {
 #endif
 long AdsAddRoute(AmsNetId ams, const char *ip);
+
+/**
+ * Like AdsAddRoute(), but with the timeout for establishing the TCP
+ * connection to the target system chosen by the caller, instead of the
+ * default of 20000 ms. AdsAddRoute() keeps its signature, so binaries
+ * calling it through the C ABI continue to work.
+ * @param[in] ams address of the target system
+ * @param[in] ip address of the target system
+ * @param[in] connectTmms Timeout in ms, ADSERR_CLIENT_SYNCTIMEOUT is
+ *            returned when it elapsed.
+ * @return [ADS Return Code](https://infosys.beckhoff.com/content/1031/tcadscommon/html/ads_returncodes.htm?id=1666172286265530469)
+ */
+long AdsAddRouteEx(AmsNetId ams, const char *ip, uint32_t connectTmms);
 void AdsDelRoute(AmsNetId ams);
 void AdsSetLocalAddress(AmsNetId ams);
 

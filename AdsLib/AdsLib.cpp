@@ -215,6 +215,14 @@ long AdsAddRoute(const AmsNetId ams, const char *ip)
 	return bhf::ads::AddLocalRoute(ams, ip);
 }
 
+long AdsAddRouteEx(const AmsNetId ams, const char *ip,
+		   const uint32_t connectTmms)
+{
+	bhf::ads::GatewayConfig gw{ ip };
+	gw.connectTmms = connectTmms;
+	return bhf::ads::AddLocalRoute(ams, gw);
+}
+
 void AdsDelRoute(const AmsNetId ams)
 {
 	bhf::ads::DelLocalRoute(ams);
