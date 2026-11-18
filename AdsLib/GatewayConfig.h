@@ -5,6 +5,8 @@
 
 #pragma once
 
+#include "TlsConfig.h"
+
 #include <cstdint>
 #include <string>
 
@@ -41,6 +43,13 @@ struct GatewayConfig {
 	 * still get through.
 	 */
 	uint32_t connectTmms = 20000;
+
+	/**
+	 * Plain ADS by default, see TlsConfig for Secure ADS. Without Secure
+	 * ADS support built in, AddLocalRoute() returns
+	 * ADSERR_DEVICE_SRVNOTSUPP for anything else.
+	 */
+	TlsConfig tls;
 };
 }
 }

@@ -210,7 +210,7 @@ long GetRemoteAddress(const std::string &remote, AmsNetId &netId);
 
 /**
  * Read the fingerprint of the certificate, which a remote TwinCAT system uses
- * for Secure ADS. With self-signed certificates, it identifies the system.
+ * for Secure ADS. TlsConfig::SELF_SIGNED needs it to identify the system.
  * @param[in] remote hostname or ip address of the remote TwinCAT system
  * @param[out] fingerprint on success the SHA-256 of the certificate as hex
  *             string is written here

@@ -70,6 +70,7 @@ install_headers(
   'AdsLib/Semaphore.h',
   'AdsLib/Sockets.h',
   'AdsLib/SymbolAccess.h',
+  'AdsLib/TlsConfig.h',
   'AdsLib/wrap_endian.h',
   'AdsLib/wrap_registry.h',
   'AdsLib/wrap_socket.h',

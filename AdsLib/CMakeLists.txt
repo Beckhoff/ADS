@@ -45,6 +45,7 @@ set(LIB_HEADERS
         Sockets.h
         SymbolAccess.h
         SysServAccess.h
+        TlsConfig.h
         wrap_socket.h
         wrap_registry.h
         wrap_endian.h

@@ -6,6 +6,7 @@
 #include "AdsLib.h"
 #include "AmsRouter.h"
 #include "GatewayConfig.h"
+#include "Log.h"
 
 static AmsRouter &GetRouter()
 {
@@ -34,6 +35,10 @@ namespace ads
 {
 long AddLocalRoute(const AmsNetId ams, const GatewayConfig &gw)
 {
+	if (TlsConfig::Mode::NONE != gw.tls.mode) {
+		LOG_ERROR(__FUNCTION__ << "(): built without Secure ADS");
+		return ADSERR_DEVICE_SRVNOTSUPP;
+	}
 	try {
 		return GetRouter().AddRoute(ams, gw);
 	} catch (const std::bad_alloc &) {
