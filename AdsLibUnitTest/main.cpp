@@ -11,11 +11,24 @@
 #include "NotificationDispatcher.h"
 #include "RingBuffer.h"
 #include "SymbolAccess.h"
+#if defined(BHF_ADS_TLS)
+#include "TlsSocket.h"
+
+#include <openssl/err.h>
+#include <openssl/evp.h>
+#include <openssl/pem.h>
+#include <openssl/ssl.h>
+#include <openssl/x509v3.h>
+#endif
 
 #include <algorithm>
 #include <atomic>
+#include <cctype>
 #include <chrono>
+#include <csignal>
+#include <cstdio>
 #include <cstring>
+#include <fstream>
 #include <functional>
 #include <iostream>
 #include <limits>
@@ -995,6 +1008,1260 @@ struct TestAmsSocket : test_base<TestAmsSocket> {
 	}
 };
 
+/** how the tests reach a target, they give up connecting after 5 s */
+static bhf::ads::GatewayConfig Gateway(const std::string &address,
+				       const bhf::ads::TlsConfig &tls,
+				       const uint32_t connectTmms = 5000)
+{
+	bhf::ads::GatewayConfig gw{ address };
+	gw.connectTmms = connectTmms;
+	gw.tls = tls;
+	return gw;
+}
+
+#if defined(BHF_ADS_TLS)
+#if defined(MSG_NOSIGNAL)
+static const int NO_SIGPIPE = MSG_NOSIGNAL;
+#else
+static const int NO_SIGPIPE = 0;
+#endif
+
+static uint16_t Le16(const uint8_t *const data)
+{
+	return static_cast<uint16_t>(data[0] | (data[1] << 8));
+}
+
+static uint32_t Le32(const uint8_t *const data)
+{
+	return static_cast<uint32_t>(Le16(data)) |
+	       (static_cast<uint32_t>(Le16(data + 2)) << 16);
+}
+
+static void AppendLe(std::vector<uint8_t> &data, const uint32_t value,
+		     const size_t bytes)
+{
+	for (size_t i = 0; i < bytes; ++i) {
+		data.push_back(static_cast<uint8_t>(value >> (8 * i)));
+	}
+}
+
+static void CheckOpenSsl(const bool ok, const std::string &what)
+{
+	if (!ok) {
+		char text[256] = "unknown error";
+		const auto error = ERR_get_error();
+		if (error) {
+			ERR_error_string_n(error, text, sizeof(text));
+		}
+		ERR_clear_error();
+		throw std::runtime_error(what + " failed: " + text);
+	}
+}
+
+/**
+ * An ECDSA key and a certificate for it, saved together in one PEM file for
+ * TlsConfig. Both are generated at runtime, so the repository carries no
+ * private keys.
+ */
+struct TestCertificate {
+	const std::string certFile;
+	std::string fingerprint;
+	std::unique_ptr<EVP_PKEY, decltype(&EVP_PKEY_free)> key;
+	std::unique_ptr<X509, decltype(&X509_free)> cert;
+
+	/** signed by issuer, self-signed without one */
+	TestCertificate(const std::string &name,
+			TestCertificate *const issuer = nullptr,
+			const bool isCa = false)
+		: certFile("AdsLibUnitTest-" + name + ".pem")
+		, key(EVP_PKEY_Q_keygen(nullptr, nullptr, "EC", "P-256"),
+		      EVP_PKEY_free)
+		, cert(X509_new(), X509_free)
+	{
+		CheckOpenSsl(key && cert, "creating a key and a certificate");
+		X509 *const x509 = cert.get();
+		X509 *const signer = issuer ? issuer->cert.get() : x509;
+		/** OpenSSL 4 only returns a const X509_NAME from a certificate */
+		const std::unique_ptr<X509_NAME, decltype(&X509_NAME_free)>
+			subject{ X509_NAME_new(), X509_NAME_free };
+		CheckOpenSsl(
+			subject &&
+				X509_NAME_add_entry_by_txt(
+					subject.get(), "CN", MBSTRING_ASC,
+					reinterpret_cast<const unsigned char *>(
+						name.c_str()),
+					-1, -1, 0) &&
+				X509_set_version(x509, X509_VERSION_3) &&
+				ASN1_INTEGER_set(X509_get_serialNumber(x509),
+						 1) &&
+				ASN1_TIME_set_string(X509_getm_notBefore(x509),
+						     "20200101000000Z") &&
+				ASN1_TIME_set_string(X509_getm_notAfter(x509),
+						     "20991231235959Z") &&
+				X509_set_pubkey(x509, key.get()) &&
+				X509_set_subject_name(x509, subject.get()) &&
+				X509_set_issuer_name(
+					x509, X509_get_subject_name(signer)),
+			"filling in the certificate");
+
+		X509V3_CTX ctx;
+		X509V3_set_ctx_nodb(&ctx);
+		X509V3_set_ctx(&ctx, signer, x509, nullptr, nullptr, 0);
+		X509_EXTENSION *const constraints = X509V3_EXT_conf_nid(
+			nullptr, &ctx, NID_basic_constraints,
+			isCa ? "critical,CA:TRUE" : "CA:FALSE");
+		const bool added = constraints &&
+				   X509_add_ext(x509, constraints, -1);
+		X509_EXTENSION_free(constraints);
+		CheckOpenSsl(added, "adding basic constraints");
+		CheckOpenSsl(X509_sign(x509,
+				       issuer ? issuer->key.get() : key.get(),
+				       EVP_sha256()),
+			     "X509_sign()");
+
+		Save(certFile, [this](BIO *out) {
+			return PEM_write_bio_X509(out, cert.get()) &&
+			       PEM_write_bio_PrivateKey(out, key.get(), nullptr,
+							nullptr, 0, nullptr,
+							nullptr);
+		});
+
+		uint8_t sha256[EVP_MAX_MD_SIZE];
+		unsigned int length = 0;
+		CheckOpenSsl(X509_digest(x509, EVP_sha256(), sha256, &length),
+			     "X509_digest()");
+		static const char DIGITS[] = "0123456789abcdef";
+		for (unsigned int i = 0; i < length; ++i) {
+			fingerprint += DIGITS[sha256[i] >> 4];
+			fingerprint += DIGITS[sha256[i] & 0xf];
+		}
+	}
+
+	~TestCertificate()
+	{
+		std::remove(certFile.c_str());
+	}
+
+    private:
+	template <typename Writer>
+	static void Save(const std::string &file, const Writer write)
+	{
+		const std::unique_ptr<BIO, decltype(&BIO_free)> out{
+			BIO_new_file(file.c_str(), "w"), BIO_free
+		};
+		CheckOpenSsl(out && write(out.get()), "writing '" + file + "'");
+	}
+};
+
+/**
+ * Plays a TwinCAT target for a single connection on the loopback interface:
+ * plain ADS, or Secure ADS with a certificate. It answers READ_STATE with
+ * adsState. All its waits end after 5 s, so a broken client can't hang
+ * the test run. It parses the wire format by itself rather than with the code
+ * under test, which would hide our own mistakes.
+ */
+struct FakeTarget : TestTcpSocket::LoopbackPort {
+	struct Config {
+		/** Our certificate, clients need one signed by ca, if set */
+		TestCertificate *cert = nullptr;
+		TestCertificate *ca = nullptr;
+		/** our answer to the TlsConnectInfo of the client */
+		uint8_t connectInfoError = 0;
+		uint16_t connectInfoFlags =
+			bhf::ads::TlsConnectInfo::FLAG_RESPONSE |
+			bhf::ads::TlsConnectInfo::FLAG_AMS_ALLOWED;
+		std::string name = "fake-target";
+		ADSSTATE adsState = ADSSTATE_RUN;
+		/** like TwinCAT, we speak exactly one TLS version */
+		int tlsVersion = TLS1_2_VERSION;
+	};
+
+	/** what the client did, read it only after Join() */
+	bool clientCertificate = false;
+	int tlsVersion = 0;
+	bool connectInfoReceived = false;
+	uint16_t connectInfoFlags = 0;
+	AmsNetId connectInfoNetId;
+	size_t connectInfoHostnameLength = 0;
+	std::string connectInfoHostname;
+	std::string connectInfoUser;
+	std::string connectInfoPassword;
+	AmsNetId amsSource;
+	size_t requests = 0;
+
+	explicit FakeTarget(const Config &c)
+		: config(c)
+	{
+		Listen(4);
+		server = std::thread(&FakeTarget::Run, this);
+	}
+
+	~FakeTarget()
+	{
+		Join();
+	}
+
+	/** returns, when the client is gone */
+	void Join()
+	{
+		if (server.joinable()) {
+			server.join();
+		}
+	}
+
+    private:
+	const Config config;
+	std::thread server;
+
+	/** wait up to 5 s for fd to become readable */
+	static bool Await(const SOCKET fd)
+	{
+		fd_set readable;
+		FD_ZERO(&readable);
+		FD_SET(fd, &readable);
+		timeval timeout{ 5, 0 };
+		return 0 < NATIVE_SELECT(fd + 1, &readable, nullptr, nullptr,
+					 &timeout);
+	}
+
+	static void Read(const SOCKET fd, SSL *const ssl, uint8_t *buffer,
+			 size_t length)
+	{
+		while (length) {
+			int status = -1;
+			if (ssl) {
+				status = SSL_read(ssl, buffer,
+						  static_cast<int>(length));
+			} else if (Await(fd)) {
+				status = static_cast<int>(recv(
+					fd, reinterpret_cast<char *>(buffer),
+					static_cast<int>(length), 0));
+			}
+			if (status <= 0) {
+				throw std::runtime_error("connection closed");
+			}
+			buffer += status;
+			length -= static_cast<size_t>(status);
+		}
+	}
+
+	static void Write(const SOCKET fd, SSL *const ssl,
+			  const std::vector<uint8_t> &data)
+	{
+		size_t done = 0;
+		while (done < data.size()) {
+			const auto length = data.size() - done;
+			const auto status =
+				ssl ? SSL_write(ssl, &data[done],
+						static_cast<int>(length)) :
+				      static_cast<int>(send(
+					      fd,
+					      reinterpret_cast<const char *>(
+						      &data[done]),
+					      static_cast<int>(length),
+					      NO_SIGPIPE));
+			if (status <= 0) {
+				throw std::runtime_error("connection closed");
+			}
+			done += static_cast<size_t>(status);
+		}
+	}
+
+	void Run()
+	{
+		SOCKET client = INVALID_SOCKET;
+		try {
+			if (Await(sock)) {
+				client = accept(sock, nullptr, nullptr);
+			}
+			if (INVALID_SOCKET == client) {
+				return;
+			}
+			if (config.cert) {
+				ServeTls(client);
+			} else {
+				Serve(client, nullptr);
+			}
+		} catch (const std::exception &) {
+			/** the client is gone, the test checks what it left */
+		}
+		closesocket(client);
+	}
+
+	void ServeTls(SOCKET &client)
+	{
+		/** a blocking socket for OpenSSL, which gives up after 5 s */
+#if defined(_WIN32) && !defined(__CYGWIN__)
+		const DWORD timeout = 5000;
+#else
+		const timeval timeout{ 5, 0 };
+#endif
+		setsockopt(client, SOL_SOCKET, SO_RCVTIMEO,
+			   reinterpret_cast<const char *>(&timeout),
+			   sizeof(timeout));
+
+		const std::unique_ptr<SSL_CTX, decltype(&SSL_CTX_free)> ctx{
+			SSL_CTX_new(TLS_server_method()), SSL_CTX_free
+		};
+		CheckOpenSsl(
+			ctx &&
+				SSL_CTX_set_min_proto_version(
+					ctx.get(), config.tlsVersion) &&
+				SSL_CTX_set_max_proto_version(
+					ctx.get(), config.tlsVersion) &&
+				SSL_CTX_use_certificate(
+					ctx.get(), config.cert->cert.get()) &&
+				SSL_CTX_use_PrivateKey(ctx.get(),
+						       config.cert->key.get()),
+			"setting up the server");
+		if (config.ca) {
+			CheckOpenSsl(X509_STORE_add_cert(
+					     SSL_CTX_get_cert_store(ctx.get()),
+					     config.ca->cert.get()),
+				     "X509_STORE_add_cert()");
+			SSL_CTX_set_verify(
+				ctx.get(),
+				SSL_VERIFY_PEER |
+					SSL_VERIFY_FAIL_IF_NO_PEER_CERT,
+				nullptr);
+		} else {
+			/** like TwinCAT with self-signed certificates, we ask for
+			 * one without a way to verify it
+			 */
+			SSL_CTX_set_verify(ctx.get(), SSL_VERIFY_PEER,
+					   [](int, X509_STORE_CTX *) {
+						   return 1;
+					   });
+		}
+		const std::unique_ptr<SSL, decltype(&SSL_free)> ssl{
+			SSL_new(ctx.get()), SSL_free
+		};
+		CheckOpenSsl(ssl && SSL_set_fd(ssl.get(),
+					       static_cast<int>(client)),
+			     "SSL_new()");
+		CheckOpenSsl(1 == SSL_accept(ssl.get()), "SSL_accept()");
+		const std::unique_ptr<X509, decltype(&X509_free)> peer{
+			SSL_get1_peer_certificate(ssl.get()), X509_free
+		};
+		clientCertificate = nullptr != peer;
+		tlsVersion = SSL_version(ssl.get());
+		Serve(client, ssl.get());
+	}
+
+	void Serve(const SOCKET client, SSL *const ssl)
+	{
+		if (ssl) {
+			uint8_t info[64];
+			Read(client, ssl, info, sizeof(info));
+			const size_t length = Le16(info);
+			const size_t userLen = info[12];
+			const size_t pwdLen = info[13];
+			/** set only, if the hostname continues after info */
+			const size_t nameLen = Le16(&info[14]);
+			const size_t nameRest = (nameLen > 32) ? nameLen - 32 :
+								 0;
+			if (sizeof(info) + nameRest + userLen + pwdLen !=
+			    length) {
+				throw std::runtime_error("bad TlsConnectInfo");
+			}
+			std::vector<uint8_t> hostname(&info[32], &info[64]);
+			hostname.resize(32 + nameRest);
+			Read(client, ssl, hostname.data() + 32, nameRest);
+			std::vector<uint8_t> credentials(userLen + pwdLen);
+			Read(client, ssl, credentials.data(),
+			     credentials.size());
+			connectInfoFlags = Le16(&info[2]);
+			memcpy(connectInfoNetId.b, &info[6],
+			       sizeof(connectInfoNetId.b));
+			connectInfoHostnameLength = nameLen;
+			connectInfoHostname.assign(
+				reinterpret_cast<const char *>(hostname.data()),
+				strnlen(reinterpret_cast<const char *>(
+						hostname.data()),
+					hostname.size()));
+			connectInfoUser.assign(credentials.begin(),
+					       credentials.begin() + userLen);
+			connectInfoPassword.assign(credentials.begin() +
+							   userLen,
+						   credentials.end());
+			connectInfoReceived = true;
+
+			/** like TwinCAT, a long name continues after the info */
+			const size_t responseNameLen = config.name.size() + 1;
+			const size_t responseLength =
+				sizeof(info) + ((responseNameLen > 32) ?
+							responseNameLen - 32 :
+							0);
+			static const uint8_t TARGET_NETID[] = { 10, 20, 30,
+								40, 1,	1 };
+			std::vector<uint8_t> response;
+			AppendLe(response, responseLength, 2);
+			AppendLe(response, config.connectInfoFlags, 2);
+			response.push_back(1);
+			response.push_back(config.connectInfoError);
+			response.insert(response.end(),
+					std::begin(TARGET_NETID),
+					std::end(TARGET_NETID));
+			response.resize(14);
+			AppendLe(response,
+				 (responseNameLen > 32) ? responseNameLen : 0,
+				 2);
+			response.resize(32);
+			response.insert(response.end(), config.name.begin(),
+					config.name.end());
+			response.resize(
+				std::max(response.size() + 1, sizeof(info)));
+			Write(client, ssl, response);
+			if (config.connectInfoError ||
+			    !(config.connectInfoFlags &
+			      bhf::ads::TlsConnectInfo::FLAG_AMS_ALLOWED)) {
+				return;
+			}
+		}
+
+		for (;;) {
+			uint8_t tcpHeader[6];
+			uint8_t aoeHeader[32];
+			if (!ssl) {
+				Read(client, ssl, tcpHeader, sizeof(tcpHeader));
+			}
+			Read(client, ssl, aoeHeader, sizeof(aoeHeader));
+			std::vector<uint8_t> data(Le32(&aoeHeader[20]));
+			Read(client, ssl, data.data(), data.size());
+			if (!ssl && (Le32(&tcpHeader[2]) !=
+				     sizeof(aoeHeader) + data.size())) {
+				throw std::runtime_error("bad AMS/TCP header");
+			}
+			memcpy(amsSource.b, &aoeHeader[8], sizeof(amsSource.b));
+
+			std::vector<uint8_t> payload;
+			if (4 == Le16(&aoeHeader[16])) {
+				/** READ_STATE: result, ADS and device state */
+				AppendLe(payload, 0, 4);
+				AppendLe(payload, config.adsState, 2);
+				AppendLe(payload, 0, 2);
+			} else {
+				AppendLe(payload, ADSERR_DEVICE_SRVNOTSUPP, 4);
+			}
+
+			std::vector<uint8_t> response;
+			if (!ssl) {
+				AppendLe(response, 0, 2);
+				AppendLe(response,
+					 static_cast<uint32_t>(
+						 sizeof(aoeHeader) +
+						 payload.size()),
+					 4);
+			}
+			/** swap target and source, keep cmdId and invokeId */
+			response.insert(response.end(), &aoeHeader[8],
+					&aoeHeader[16]);
+			response.insert(response.end(), &aoeHeader[0],
+					&aoeHeader[8]);
+			response.insert(response.end(), &aoeHeader[16],
+					&aoeHeader[18]);
+			AppendLe(response, 0x0005, 2);
+			AppendLe(response,
+				 static_cast<uint32_t>(payload.size()), 4);
+			AppendLe(response, 0, 4);
+			response.insert(response.end(), &aoeHeader[28],
+					&aoeHeader[32]);
+			response.insert(response.end(), payload.begin(),
+					payload.end());
+			Write(client, ssl, response);
+			++requests;
+		}
+	}
+};
+
+struct TestTls : test_base<TestTls> {
+	std::ostream &out;
+
+	TestTls(std::ostream &outstream)
+		: out(outstream)
+	{
+#if defined(SIGPIPE)
+		/** the fake target writes to clients, which might be gone */
+		std::signal(SIGPIPE, SIG_IGN);
+#endif
+	}
+
+	static AmsNetId NetId(const uint8_t host)
+	{
+		return AmsNetId{ 192, 168, 0, host, 1, 1 };
+	}
+
+	static bhf::ads::TlsConfig SharedCa(const TestCertificate &client,
+					    const TestCertificate &ca)
+	{
+		bhf::ads::TlsConfig tls;
+		tls.mode = bhf::ads::TlsConfig::Mode::SHARED_CA;
+		tls.certFile = client.certFile;
+		tls.caFile = ca.certFile;
+		tls.hostname = "unittest";
+		return tls;
+	}
+
+	static bhf::ads::TlsConfig SelfSigned(const TestCertificate &client,
+					      const std::string &fingerprint)
+	{
+		bhf::ads::TlsConfig tls;
+		tls.mode = bhf::ads::TlsConfig::Mode::SELF_SIGNED;
+		tls.certFile = client.certFile;
+		tls.fingerprint = fingerprint;
+		return tls;
+	}
+
+	void testConnectInfoEncode(const std::string &)
+	{
+		bhf::ads::TlsConnectInfo testee{};
+		testee.flags = 0x1234;
+		testee.version = 1;
+		testee.netId = AmsNetId{ 192, 168, 0, 1, 1, 1 };
+		testee.hostname = "host";
+		testee.username = "user";
+		testee.password = "pw";
+		const auto data = testee.Encode();
+
+		/** credentials follow with their NUL */
+		fructose_assert_eq(size_t{ 64 + 5 + 3 }, data.size());
+		fructose_assert_eq(72, Le16(&data[0]));
+		fructose_assert_eq(0x1234, Le16(&data[2]));
+		fructose_assert_eq(1, data[4]);
+		fructose_assert_eq(0, data[5]);
+		fructose_assert(!memcmp(testee.netId.b, &data[6], 6));
+		fructose_assert_eq(5, data[12]);
+		fructose_assert_eq(3, data[13]);
+		for (size_t i = 14; i < 32; ++i) {
+			fructose_assert_eq(0, data[i]);
+		}
+		fructose_assert(!memcmp("host", &data[32], 4));
+		for (size_t i = 36; i < 64; ++i) {
+			fructose_assert_eq(0, data[i]);
+		}
+		fructose_assert(!memcmp("user\0pw\0", &data[64], 8));
+
+		/** without a user, there is no password either */
+		testee.username.clear();
+		const auto plain = testee.Encode();
+		fructose_assert_eq(size_t{ 64 }, plain.size());
+		fructose_assert_eq(64, Le16(&plain[0]));
+		fructose_assert_eq(0, plain[12]);
+		fructose_assert_eq(0, plain[13]);
+	}
+
+	void testConnectInfoLimits(const std::string &)
+	{
+		bhf::ads::TlsConnectInfo testee{};
+
+		/** 31 characters and the NUL fit the fixed part */
+		testee.hostname = std::string(31, 'h');
+		const auto fits = testee.Encode();
+		fructose_assert_eq(size_t{ 64 }, fits.size());
+		fructose_assert_eq(0, Le16(&fits[14]));
+		fructose_assert_eq(
+			testee.hostname,
+			std::string(reinterpret_cast<const char *>(&fits[32])));
+
+		/** one more and the NUL continues after the fixed part */
+		testee.hostname = std::string(32, 'h');
+		const auto continues = testee.Encode();
+		fructose_assert_eq(size_t{ 65 }, continues.size());
+		fructose_assert_eq(65, Le16(&continues[0]));
+		fructose_assert_eq(33, Le16(&continues[14]));
+		fructose_assert_eq(testee.hostname,
+				   std::string(reinterpret_cast<const char *>(
+					   &continues[32])));
+
+		/** the credentials follow the rest of the hostname */
+		testee.hostname = std::string(40, 'h');
+		testee.username = "user";
+		testee.password = "pw";
+		const auto credentials = testee.Encode();
+		fructose_assert_eq(size_t{ 64 + 9 + 5 + 3 },
+				   credentials.size());
+		fructose_assert_eq(64 + 9 + 5 + 3, Le16(&credentials[0]));
+		fructose_assert_eq(41, Le16(&credentials[14]));
+		fructose_assert_eq(testee.hostname,
+				   std::string(reinterpret_cast<const char *>(
+					   &credentials[32])));
+		fructose_assert((credentials.size() >= 81) &&
+				!memcmp("user\0pw\0", &credentials[73], 8));
+		testee.username.clear();
+		testee.password.clear();
+
+		/** TwinCAT refuses more than 1024 bytes with the NUL */
+		testee.hostname = std::string(2000, 'h');
+		const auto cut = testee.Encode();
+		fructose_assert_eq(size_t{ 64 + 1024 - 32 }, cut.size());
+		fructose_assert_eq(1024, Le16(&cut[14]));
+		fructose_assert_eq(
+			std::string(1023, 'h'),
+			std::string(reinterpret_cast<const char *>(&cut[32])));
+		testee.hostname.clear();
+
+		/** userLen and pwdLen are one byte and include the NUL */
+		testee.username = std::string(254, 'u');
+		testee.password = std::string(254, 'p');
+		const auto longest = testee.Encode();
+		fructose_assert_eq(size_t{ 64 + 255 + 255 }, longest.size());
+		fructose_assert_eq(64 + 255 + 255, Le16(&longest[0]));
+		fructose_assert_eq(255, longest[12]);
+		fructose_assert_eq(255, longest[13]);
+
+		testee.username = std::string(255, 'u');
+		fructose_assert_exception(testee.Encode(),
+					  std::invalid_argument);
+		testee.username = "u";
+		testee.password = std::string(255, 'p');
+		fructose_assert_exception(testee.Encode(),
+					  std::invalid_argument);
+	}
+
+	void testConnectInfoDecode(const std::string &)
+	{
+		uint8_t data[bhf::ads::TlsConnectInfo::SIZE] = {};
+		static const uint8_t netId[] = { 10, 20, 30, 40, 1, 1 };
+		data[0] = 80;
+		data[2] = 0x03;
+		data[3] = 0x80;
+		data[4] = 1;
+		data[5] = 4;
+		memcpy(&data[6], netId, sizeof(netId));
+		/** a hostname of 32 characters leaves no room for a NUL */
+		memset(&data[32], 'h', 32);
+
+		const auto testee = bhf::ads::TlsConnectInfo::Decode(data);
+		fructose_assert_eq(80, testee.length);
+		fructose_assert_eq(0x8003, testee.flags);
+		fructose_assert_eq(1, testee.version);
+		fructose_assert_eq(4, testee.error);
+		fructose_assert(!memcmp(netId, testee.netId.b, sizeof(netId)));
+		fructose_assert_eq(0, testee.hostnameLength);
+		fructose_assert_eq(std::string(32, 'h'), testee.hostname);
+
+		/** a longer one continues after the fixed part */
+		data[14] = 0x01;
+		data[15] = 0x04;
+		fructose_assert_eq(
+			0x0401,
+			bhf::ads::TlsConnectInfo::Decode(data).hostnameLength);
+	}
+
+	void testParseHex(const std::string &)
+	{
+		static const std::vector<uint8_t> expected{ 0x00, 0xa4, 0xcf,
+							    0xff };
+		fructose_assert(expected == bhf::ads::ParseHex("00a4cfff"));
+		fructose_assert(expected == bhf::ads::ParseHex("00A4CFFF"));
+		/** how fingerprints are often shown */
+		fructose_assert(expected == bhf::ads::ParseHex("00:A4:CF:FF"));
+		fructose_assert(expected == bhf::ads::ParseHex("00 a4 cf ff"));
+
+		fructose_assert_exception(bhf::ads::ParseHex(""),
+					  std::invalid_argument);
+		fructose_assert_exception(bhf::ads::ParseHex(":"),
+					  std::invalid_argument);
+		fructose_assert_exception(bhf::ads::ParseHex("00a"),
+					  std::invalid_argument);
+		fructose_assert_exception(bhf::ads::ParseHex("0x00"),
+					  std::invalid_argument);
+		fructose_assert_exception(bhf::ads::ParseHex("g0"),
+					  std::invalid_argument);
+	}
+
+	void testValidate(const std::string &)
+	{
+		using bhf::ads::TlsConfig;
+
+		TlsConfig sharedCa;
+		sharedCa.mode = TlsConfig::Mode::SHARED_CA;
+		sharedCa.certFile = "cert.pem";
+		fructose_assert_exception(TlsSocket::Validate(sharedCa),
+					  std::invalid_argument);
+		sharedCa.caFile = "ca.pem";
+		TlsSocket::Validate(sharedCa);
+		sharedCa.certFile.clear();
+		fructose_assert_exception(TlsSocket::Validate(sharedCa),
+					  std::invalid_argument);
+
+		TlsConfig selfSigned;
+		selfSigned.mode = TlsConfig::Mode::SELF_SIGNED;
+		selfSigned.certFile = "cert.pem";
+		fructose_assert_exception(TlsSocket::Validate(selfSigned),
+					  std::invalid_argument);
+		/** one byte short of SHA-256 */
+		selfSigned.fingerprint = std::string(62, 'a');
+		fructose_assert_exception(TlsSocket::Validate(selfSigned),
+					  std::invalid_argument);
+		selfSigned.fingerprint = std::string(64, 'a');
+		TlsSocket::Validate(selfSigned);
+		selfSigned.password = "password";
+		fructose_assert_exception(TlsSocket::Validate(selfSigned),
+					  std::invalid_argument);
+		selfSigned.username = "user";
+		TlsSocket::Validate(selfSigned);
+
+		/** reported before connecting anywhere */
+		TlsConfig incomplete;
+		incomplete.mode = TlsConfig::Mode::SELF_SIGNED;
+		fructose_assert_eq(ADSERR_CLIENT_INVALIDPARM,
+				   bhf::ads::AddLocalRoute(NetId(240),
+							   Gateway("127.0.0.1",
+								   incomplete,
+								   100)));
+		selfSigned.fingerprint = "no hex";
+		fructose_assert_eq(ADSERR_CLIENT_INVALIDPARM,
+				   bhf::ads::AddLocalRoute(NetId(240),
+							   Gateway("127.0.0.1",
+								   selfSigned,
+								   100)));
+	}
+
+	/** NULL settings are taken as empty, so they are reported, too */
+	void testCApi(const std::string &)
+	{
+		const auto netId = NetId(241);
+		fructose_assert_eq(ADSERR_CLIENT_INVALIDPARM,
+				   AdsAddRouteSharedCa(netId, "127.0.0.1",
+						       "cert.pem", nullptr,
+						       100));
+		fructose_assert_eq(
+			ADSERR_CLIENT_INVALIDPARM,
+			AdsAddRouteSelfSigned(netId, "127.0.0.1", "cert.pem",
+					      nullptr, nullptr, nullptr, 100));
+
+		TestCertificate server{ "target" };
+		TestCertificate client{ "client" };
+		FakeTarget::Config config;
+		config.cert = &server;
+		FakeTarget target{ config };
+		fructose_assert_eq(
+			0, AdsAddRouteSelfSigned(netId, target.address.c_str(),
+						 client.certFile.c_str(),
+						 server.fingerprint.c_str(),
+						 nullptr, nullptr, 5000));
+		AdsDelRoute(netId);
+		target.Join();
+		fructose_assert(target.connectInfoReceived);
+	}
+
+	/** the connect timeout covers the TLS handshake, too */
+	void testHandshakeTimeout(const std::string &)
+	{
+		TestCertificate client{ "client" };
+		/** the kernel accepts the connection, but nobody speaks TLS */
+		TestTcpSocket::LoopbackPort silent;
+		silent.Listen(1);
+
+		const auto start = std::chrono::steady_clock::now();
+		fructose_assert_eq(
+			ADSERR_CLIENT_SYNCTIMEOUT,
+			bhf::ads::AddLocalRoute(
+				NetId(244),
+				Gateway(silent.address,
+					SelfSigned(client, client.fingerprint),
+					200)));
+		const auto elapsed = std::chrono::steady_clock::now() - start;
+		fructose_assert(elapsed >= std::chrono::milliseconds(200));
+		fructose_assert(elapsed < std::chrono::seconds(5));
+	}
+
+	void testCertificateFile(const std::string &)
+	{
+		TestCertificate client{ "client" };
+		/** room for all connections below, nobody accepts them */
+		TestTcpSocket::LoopbackPort silent;
+		silent.Listen(4);
+
+		/** no provider loaded, which handles "pkcs11:" URIs */
+		auto tls = SelfSigned(client, client.fingerprint);
+		tls.certFile = "pkcs11:token=AdsLibUnitTest;object=missing";
+		fructose_assert_eq(ADSERR_CLIENT_INVALIDPARM,
+				   bhf::ads::AddLocalRoute(
+					   NetId(243),
+					   Gateway(silent.address, tls, 200)));
+
+		/** a certificate without its key */
+		tls.certFile = "AdsLibUnitTest-nokey.pem";
+		{
+			std::ofstream out{ tls.certFile };
+			std::ifstream in{ client.certFile };
+			std::string line;
+			while (std::getline(in, line) &&
+			       line.compare(0, 16, "-----BEGIN PRIVA")) {
+				out << line << '\n';
+			}
+		}
+		fructose_assert_eq(ADSERR_CLIENT_INVALIDPARM,
+				   bhf::ads::AddLocalRoute(
+					   NetId(243),
+					   Gateway(silent.address, tls, 200)));
+		std::remove(tls.certFile.c_str());
+	}
+
+	void testConnectInfoRefused(const std::string &)
+	{
+		TestCertificate server{ "target" };
+		TestCertificate client{ "client" };
+		FakeTarget::Config config;
+		config.cert = &server;
+		/** unknown user */
+		config.connectInfoError = 4;
+		FakeTarget target{ config };
+		auto tls = SelfSigned(client, server.fingerprint);
+		tls.username = "Administrator";
+		tls.password = "wrong";
+		fructose_assert_eq(
+			GLOBALERR_TARGET_PORT,
+			bhf::ads::AddLocalRoute(NetId(245),
+						Gateway(target.address, tls)));
+		target.Join();
+		fructose_assert(target.connectInfoReceived);
+		fructose_assert_eq(size_t{ 0 }, target.requests);
+	}
+
+	/** Hostnames longer than 31 characters continue after the fixed part
+	 * of the TlsConnectInfo, on both sides. Misplaced, the credentials or
+	 * the AMS frames, that follow, would be garbage.
+	 */
+	void testLongHostname(const std::string &)
+	{
+		TestCertificate server{ "target" };
+		TestCertificate client{ "client" };
+		FakeTarget::Config config;
+		config.cert = &server;
+		config.name = std::string(50, 't');
+		FakeTarget target{ config };
+		auto tls = SelfSigned(client, server.fingerprint);
+		tls.hostname = std::string(40, 'h');
+		tls.username = "Administrator";
+		tls.password = "1";
+		{
+			const AdsDevice device{ Gateway(target.address, tls),
+						NetId(238),
+						AMSPORT_R0_PLC_TC3 };
+			fructose_assert_eq(ADSSTATE_RUN, device.GetState().ads);
+		}
+		target.Join();
+		fructose_assert_eq(size_t{ 41 },
+				   target.connectInfoHostnameLength);
+		fructose_assert_eq(tls.hostname, target.connectInfoHostname);
+		fructose_assert_eq(std::string("Administrator", 14),
+				   target.connectInfoUser);
+		fructose_assert_eq(std::string("1", 2),
+				   target.connectInfoPassword);
+		fructose_assert_eq(size_t{ 1 }, target.requests);
+	}
+
+	/** like the TwinCAT router, we need the target's permission */
+	void testAmsNotAllowed(const std::string &)
+	{
+		TestCertificate server{ "target" };
+		TestCertificate client{ "client" };
+		FakeTarget::Config config;
+		config.cert = &server;
+		/** a response without an error, but without AMS_ALLOWED, too */
+		config.connectInfoFlags =
+			bhf::ads::TlsConnectInfo::FLAG_RESPONSE;
+		FakeTarget target{ config };
+		fructose_assert_eq(
+			GLOBALERR_TARGET_PORT,
+			bhf::ads::AddLocalRoute(
+				NetId(237),
+				Gateway(target.address,
+					SelfSigned(client,
+						   server.fingerprint))));
+		target.Join();
+		fructose_assert(target.connectInfoReceived);
+		fructose_assert_eq(size_t{ 0 }, target.requests);
+	}
+
+	/** we speak whatever TLS version the target speaks, in both modes */
+	void testTlsVersions(const std::string &)
+	{
+		TestCertificate ca{ "ca", nullptr, true };
+		TestCertificate server{ "target", &ca };
+		TestCertificate client{ "client", &ca };
+		auto withCredentials = SelfSigned(client, server.fingerprint);
+		withCredentials.username = "Administrator";
+		withCredentials.password = "1";
+		for (const auto version : { TLS1_2_VERSION, TLS1_3_VERSION }) {
+			for (const bool shared : { false, true }) {
+				FakeTarget::Config config;
+				config.cert = &server;
+				config.ca = shared ? &ca : nullptr;
+				config.tlsVersion = version;
+				FakeTarget target{ config };
+				{
+					const AdsDevice device{
+						Gateway(target.address,
+							shared ?
+								SharedCa(client,
+									 ca) :
+								withCredentials),
+						NetId(239), AMSPORT_R0_PLC_TC3
+					};
+					fructose_assert_eq(
+						ADSSTATE_RUN,
+						device.GetState().ads);
+				}
+				target.Join();
+				fructose_assert_eq(version, target.tlsVersion);
+				fructose_assert(target.clientCertificate);
+				/** credentials go with their terminating NUL */
+				fructose_assert_eq(
+					shared ? std::string{} :
+						 std::string("Administrator",
+							     14),
+					target.connectInfoUser);
+			}
+		}
+	}
+
+	void testSharedCa(const std::string &)
+	{
+		TestCertificate ca{ "ca", nullptr, true };
+		TestCertificate otherCa{ "other-ca", nullptr, true };
+		TestCertificate server{ "target", &ca };
+		TestCertificate client{ "client", &ca };
+		FakeTarget::Config config;
+		config.cert = &server;
+		config.ca = &ca;
+
+		{
+			FakeTarget target{ config };
+			{
+				const AdsDevice device{
+					Gateway(target.address,
+						SharedCa(client, ca)),
+					NetId(246), AMSPORT_R0_PLC_TC3
+				};
+				fructose_assert_eq(ADSSTATE_RUN,
+						   device.GetState().ads);
+			}
+			target.Join();
+			fructose_assert(target.clientCertificate);
+			fructose_assert_eq(0, target.connectInfoFlags);
+			fructose_assert_eq(std::string{ "unittest" },
+					   target.connectInfoHostname);
+			fructose_assert(target.connectInfoUser.empty());
+			fructose_assert(target.connectInfoPassword.empty());
+			/** we announce the AmsNetId our frames come from */
+			fructose_assert(!memcmp(target.amsSource.b,
+						target.connectInfoNetId.b,
+						sizeof(target.amsSource.b)));
+			fructose_assert_eq(size_t{ 1 }, target.requests);
+		}
+
+		/** a target, that our CA didn't sign, is refused */
+		FakeTarget target{ config };
+		fructose_assert_eq(GLOBALERR_TARGET_PORT,
+				   bhf::ads::AddLocalRoute(
+					   NetId(246),
+					   Gateway(target.address,
+						   SharedCa(client, otherCa))));
+		target.Join();
+		fructose_assert(!target.connectInfoReceived);
+	}
+
+	void testSelfSigned(const std::string &)
+	{
+		TestCertificate server{ "target" };
+		TestCertificate client{ "client" };
+		FakeTarget::Config config;
+		config.cert = &server;
+
+		/** the way fingerprints are often shown works, too */
+		std::string shown;
+		for (size_t i = 0; i < server.fingerprint.size(); i += 2) {
+			shown += i ? ":" : "";
+			shown += static_cast<char>(
+				std::toupper(server.fingerprint[i]));
+			shown += static_cast<char>(
+				std::toupper(server.fingerprint[i + 1]));
+		}
+		for (const auto &fingerprint : { server.fingerprint, shown }) {
+			FakeTarget target{ config };
+			{
+				const AdsDevice device{
+					Gateway(target.address,
+						SelfSigned(client,
+							   fingerprint)),
+					NetId(247), AMSPORT_R0_PLC_TC3
+				};
+				fructose_assert_eq(ADSSTATE_RUN,
+						   device.GetState().ads);
+			}
+			target.Join();
+			fructose_assert(target.clientCertificate);
+			fructose_assert_eq(static_cast<uint16_t>(
+						   bhf::ads::TlsConnectInfo::
+							   FLAG_SELF_SIGNED),
+					   target.connectInfoFlags);
+			fructose_assert(target.connectInfoUser.empty());
+		}
+
+		auto withCredentials = SelfSigned(client, server.fingerprint);
+		withCredentials.username = "Administrator";
+		withCredentials.password = "1";
+
+		/** credentials ask the target to add a route for us */
+		{
+			FakeTarget target{ config };
+			{
+				const AdsDevice device{
+					Gateway(target.address,
+						withCredentials),
+					NetId(247), AMSPORT_R0_PLC_TC3
+				};
+				fructose_assert_eq(ADSSTATE_RUN,
+						   device.GetState().ads);
+			}
+			target.Join();
+			fructose_assert_eq(
+				static_cast<uint16_t>(
+					bhf::ads::TlsConnectInfo::
+						FLAG_SELF_SIGNED |
+					bhf::ads::TlsConnectInfo::FLAG_IP_ADDR |
+					bhf::ads::TlsConnectInfo::FLAG_IGNORE_CN |
+					bhf::ads::TlsConnectInfo::
+						FLAG_FORCE_PWD_CHECK |
+					bhf::ads::TlsConnectInfo::
+						FLAG_ADD_REMOTE),
+				target.connectInfoFlags);
+			fructose_assert_eq(std::string("Administrator", 14),
+					   target.connectInfoUser);
+			fructose_assert_eq(std::string("1", 2),
+					   target.connectInfoPassword);
+		}
+
+		/** an impostor never gets to see the credentials */
+		TestCertificate impostor{ "impostor" };
+		config.cert = &impostor;
+		FakeTarget target{ config };
+		fructose_assert_eq(
+			GLOBALERR_TARGET_PORT,
+			bhf::ads::AddLocalRoute(NetId(247),
+						Gateway(target.address,
+							withCredentials)));
+		target.Join();
+		fructose_assert(!target.connectInfoReceived);
+	}
+
+	/** The point of it all: plain ADS and Secure ADS side by side, each
+	 * device talks to its own target, all at the same time.
+	 */
+	void testPlainAndSecureInParallel(const std::string &)
+	{
+		static const size_t REQUESTS = 20;
+		TestCertificate ca{ "ca", nullptr, true };
+		TestCertificate caTarget{ "ca-target", &ca };
+		TestCertificate caClient{ "ca-client", &ca };
+		TestCertificate server{ "target" };
+		TestCertificate client{ "client" };
+		FakeTarget::Config plainConfig;
+		plainConfig.adsState = ADSSTATE_RUN;
+		FakeTarget::Config caConfig;
+		caConfig.cert = &caTarget;
+		caConfig.ca = &ca;
+		caConfig.adsState = ADSSTATE_STOP;
+		FakeTarget::Config selfSignedConfig;
+		selfSignedConfig.cert = &server;
+		selfSignedConfig.adsState = ADSSTATE_CONFIG;
+
+		FakeTarget plain{ plainConfig };
+		FakeTarget sharedCa{ caConfig };
+		FakeTarget selfSigned{ selfSignedConfig };
+		{
+			const AdsDevice plainDevice{ plain.address, NetId(248),
+						     AMSPORT_R0_PLC_TC3 };
+			const AdsDevice caDevice{
+				Gateway(sharedCa.address,
+					SharedCa(caClient, ca)),
+				NetId(249), AMSPORT_R0_PLC_TC3
+			};
+			const AdsDevice selfSignedDevice{
+				Gateway(selfSigned.address,
+					SelfSigned(client, server.fingerprint)),
+				NetId(250), AMSPORT_R0_PLC_TC3
+			};
+
+			std::atomic<size_t> failures{ 0 };
+			const auto poll = [&failures](const AdsDevice &device,
+						      const ADSSTATE expected) {
+				for (size_t i = 0; i < REQUESTS; ++i) {
+					try {
+						if (expected ==
+						    device.GetState().ads) {
+							continue;
+						}
+					} catch (const AdsException &) {
+					}
+					/** one is enough, skip the other timeouts */
+					++failures;
+					return;
+				}
+			};
+			std::thread plainThread{ poll, std::cref(plainDevice),
+						 ADSSTATE_RUN };
+			std::thread caThread{ poll, std::cref(caDevice),
+					      ADSSTATE_STOP };
+			std::thread selfSignedThread{
+				poll, std::cref(selfSignedDevice),
+				ADSSTATE_CONFIG
+			};
+			plainThread.join();
+			caThread.join();
+			selfSignedThread.join();
+			fructose_assert_eq(size_t{ 0 }, failures.load());
+		}
+		plain.Join();
+		sharedCa.Join();
+		selfSigned.Join();
+		fructose_assert(!plain.connectInfoReceived);
+		fructose_assert_eq(REQUESTS, plain.requests);
+		fructose_assert_eq(REQUESTS, sharedCa.requests);
+		fructose_assert_eq(REQUESTS, selfSigned.requests);
+	}
+
+	/** Reusing a plain connection would send Secure ADS in clear text.
+	 * Even to the same host and port, we have to connect anew.
+	 */
+	void testSecureNeverReusesPlain(const std::string &)
+	{
+		TestCertificate client{ "client" };
+		/** no target gets to check it */
+		const auto secure = SelfSigned(client, client.fingerprint);
+		FakeTarget target{ FakeTarget::Config{} };
+		const AdsDevice device{ target.address, NetId(251),
+					AMSPORT_R0_PLC_TC3 };
+		fructose_assert_eq(ADSSTATE_RUN, device.GetState().ads);
+
+		/** an AmsNetId has one route, plain or secure */
+		fructose_assert_eq(ROUTERERR_PORTALREADYINUSE,
+				   bhf::ads::AddLocalRoute(
+					   NetId(251), Gateway(target.address,
+							       secure, 200)));
+
+		/** busy with the plain connection, the target doesn't answer
+		 * the new one, so we run into the timeout
+		 */
+		fructose_assert_eq(ADSERR_CLIENT_SYNCTIMEOUT,
+				   bhf::ads::AddLocalRoute(
+					   NetId(252), Gateway(target.address,
+							       secure, 200)));
+		fructose_assert_eq(ADSSTATE_RUN, device.GetState().ads);
+	}
+
+	/** Routes to one host share a Secure ADS connection, but only with the
+	 * TLS settings it was established with. Otherwise, a different
+	 * fingerprint, certificate or credentials would go unchecked.
+	 */
+	void testSecureReuseNeedsSameSettings(const std::string &)
+	{
+		TestCertificate server{ "target" };
+		TestCertificate client{ "client" };
+		TestCertificate other{ "other" };
+		FakeTarget::Config config;
+		config.cert = &server;
+		/** it accepts a single connection, so reuse is all we get */
+		FakeTarget target{ config };
+		auto tls = SelfSigned(client, server.fingerprint);
+		tls.username = "Administrator";
+		tls.password = "1";
+		const auto add = [&target](
+					 const uint8_t host,
+					 const bhf::ads::TlsConfig &settings) {
+			return bhf::ads::AddLocalRoute(NetId(host),
+						       Gateway(target.address,
+							       settings, 1000));
+		};
+		fructose_assert_eq(0, add(230, tls));
+
+		/** the same route again and the fingerprint written apart */
+		fructose_assert_eq(0, add(230, tls));
+		auto shown = tls;
+		shown.fingerprint.clear();
+		for (size_t i = 0; i < server.fingerprint.size(); i += 2) {
+			shown.fingerprint += i ? ":" : "";
+			shown.fingerprint += server.fingerprint.substr(i, 2);
+		}
+		fructose_assert_eq(0, add(231, shown));
+		/** without credentials, there is nothing to register */
+		auto noCredentials = tls;
+		noCredentials.username.clear();
+		noCredentials.password.clear();
+		fructose_assert_eq(0, add(232, noCredentials));
+
+		auto otherFingerprint = tls;
+		otherFingerprint.fingerprint = other.fingerprint;
+		auto otherCert = tls;
+		otherCert.certFile = other.certFile;
+		auto otherHostname = tls;
+		otherHostname.hostname = "other";
+		auto otherPassword = tls;
+		otherPassword.password = "2";
+		for (const auto &different : { otherFingerprint, otherCert,
+					       otherHostname, otherPassword }) {
+			fructose_assert_eq(ROUTERERR_PORTALREADYINUSE,
+					   add(233, different));
+			/** for an AmsNetId, that has a route already, too */
+			fructose_assert_eq(ROUTERERR_PORTALREADYINUSE,
+					   add(230, different));
+		}
+
+		/** invalid settings fail, before looking at connections */
+		auto invalid = tls;
+		invalid.fingerprint = "no hex";
+		fructose_assert_eq(ADSERR_CLIENT_INVALIDPARM,
+				   add(230, invalid));
+
+		{
+			const AdsDevice device{
+				Gateway(target.address, noCredentials),
+				NetId(232), AMSPORT_R0_PLC_TC3
+			};
+			fructose_assert_eq(ADSSTATE_RUN, device.GetState().ads);
+		}
+		for (const uint8_t host : { 230, 230, 231, 232 }) {
+			bhf::ads::DelLocalRoute(NetId(host));
+		}
+		target.Join();
+		fructose_assert_eq(size_t{ 1 }, target.requests);
+	}
+};
+#else
+struct TestTls : test_base<TestTls> {
+	std::ostream &out;
+
+	TestTls(std::ostream &outstream)
+		: out(outstream)
+	{
+	}
+
+	/** never fall back to plain ADS */
+	void testBuiltWithoutTls(const std::string &)
+	{
+		static const AmsNetId netId{ 192, 168, 0, 240, 1, 1 };
+		const std::string fingerprint(64, 'a');
+		bhf::ads::TlsConfig tls;
+		tls.mode = bhf::ads::TlsConfig::Mode::SELF_SIGNED;
+		tls.certFile = "cert.pem";
+		tls.fingerprint = fingerprint;
+		fructose_assert_eq(ADSERR_DEVICE_SRVNOTSUPP,
+				   bhf::ads::AddLocalRoute(netId,
+							   Gateway("127.0.0.1",
+								   tls, 100)));
+		fructose_assert_eq(
+			ADSERR_DEVICE_SRVNOTSUPP,
+			AdsAddRouteSelfSigned(netId, "127.0.0.1", "cert.pem",
+					      fingerprint.c_str(), nullptr,
+					      nullptr, 100));
+	}
+};
+#endif
+
 int main()
 {
 	std::ostream &errorstream = std::cout;
@@ -1113,6 +2380,38 @@ int main()
 	amsSocketTest.add_test("testReadHeader",
 			       &TestAmsSocket::testReadHeader);
 	failedTests += amsSocketTest.run();
+
+	TestTls tlsTest(errorstream);
+#if defined(BHF_ADS_TLS)
+	tlsTest.add_test("testConnectInfoEncode",
+			 &TestTls::testConnectInfoEncode);
+	tlsTest.add_test("testConnectInfoLimits",
+			 &TestTls::testConnectInfoLimits);
+	tlsTest.add_test("testConnectInfoDecode",
+			 &TestTls::testConnectInfoDecode);
+	tlsTest.add_test("testParseHex", &TestTls::testParseHex);
+	tlsTest.add_test("testValidate", &TestTls::testValidate);
+	tlsTest.add_test("testCApi", &TestTls::testCApi);
+	tlsTest.add_test("testHandshakeTimeout",
+			 &TestTls::testHandshakeTimeout);
+	tlsTest.add_test("testCertificateFile", &TestTls::testCertificateFile);
+	tlsTest.add_test("testConnectInfoRefused",
+			 &TestTls::testConnectInfoRefused);
+	tlsTest.add_test("testLongHostname", &TestTls::testLongHostname);
+	tlsTest.add_test("testAmsNotAllowed", &TestTls::testAmsNotAllowed);
+	tlsTest.add_test("testSharedCa", &TestTls::testSharedCa);
+	tlsTest.add_test("testSelfSigned", &TestTls::testSelfSigned);
+	tlsTest.add_test("testTlsVersions", &TestTls::testTlsVersions);
+	tlsTest.add_test("testPlainAndSecureInParallel",
+			 &TestTls::testPlainAndSecureInParallel);
+	tlsTest.add_test("testSecureNeverReusesPlain",
+			 &TestTls::testSecureNeverReusesPlain);
+	tlsTest.add_test("testSecureReuseNeedsSameSettings",
+			 &TestTls::testSecureReuseNeedsSameSettings);
+#else
+	tlsTest.add_test("testBuiltWithoutTls", &TestTls::testBuiltWithoutTls);
+#endif
+	failedTests += tlsTest.run();
 
 	return failedTests;
 }
