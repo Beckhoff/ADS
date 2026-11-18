@@ -70,8 +70,13 @@ struct AmsResponse {
 };
 
 struct AmsConnection {
+	/**
+	 * @param[in] localNetId our AmsNetId, Secure ADS announces it to the
+	 *            target. If not set, it is derived from our IP address.
+	 */
 	AmsConnection(Router &__router, const struct addrinfo *destination,
-		      const bhf::ads::GatewayConfig &gw);
+		      const bhf::ads::GatewayConfig &gw,
+		      const AmsNetId &localNetId);
 	~AmsConnection();
 
 	SharedDispatcher
@@ -89,10 +94,23 @@ struct AmsConnection {
      */
 	bool IsConnectedTo(const struct addrinfo *targetAddresses) const;
 
+	/**
+	 * Confirm if a route with these TLS settings can share this connection:
+	 * plain ADS shares with plain ADS only. Secure ADS needs the same
+	 * certificate, the same trust in the target and the same hostname.
+	 * Credentials only matter while connecting, so a route without them
+	 * shares a connection that had some. With credentials, they have to
+	 * match, otherwise the target would never have seen them.
+	 * @param[in] config validated TLS settings, see TlsSocket::Validate()
+	 */
+	bool Carries(const bhf::ads::TlsConfig &config) const;
+
     private:
 	friend struct AmsRouter;
 	Router &router;
 	std::unique_ptr<AmsSocket> socket;
+	/** AmsRouter keeps routes with different TLS settings apart */
+	const bhf::ads::TlsConfig tls;
 	std::thread receiver;
 	// fulfilled when the receiver thread is done, see ~AmsConnection()
 	std::promise<void> receiverExit;

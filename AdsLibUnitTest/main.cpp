@@ -829,7 +829,8 @@ struct TestAmsConnection : test_base<TestAmsConnection> {
 			: AmsConnection(
 				  router,
 				  bhf::ads::GetListOfAddresses(address).get(),
-				  bhf::ads::GatewayConfig{ address })
+				  bhf::ads::GatewayConfig{ address },
+				  AmsNetId{})
 		{
 		}
 	};

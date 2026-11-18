@@ -45,9 +45,10 @@ struct GatewayConfig {
 	uint32_t connectTmms = 20000;
 
 	/**
-	 * Plain ADS by default, see TlsConfig for Secure ADS. Without Secure
-	 * ADS support built in, AddLocalRoute() returns
-	 * ADSERR_DEVICE_SRVNOTSUPP for anything else.
+	 * Plain ADS by default, see TlsConfig for Secure ADS. For incomplete
+	 * settings, AddLocalRoute() returns ADSERR_CLIENT_INVALIDPARM. Without
+	 * Secure ADS support built in, it returns ADSERR_DEVICE_SRVNOTSUPP for
+	 * anything but plain ADS.
 	 */
 	TlsConfig tls;
 };

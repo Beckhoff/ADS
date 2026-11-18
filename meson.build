@@ -12,6 +12,17 @@ project('AdsLib', 'cpp',
 add_project_arguments('-D_FORTIFY_SOURCE=2', language: 'cpp')
 add_project_arguments(get_option('default_loglevel'), language: 'cpp')
 
+# Secure ADS needs OpenSSL 3
+tls_dep = dependency('openssl',
+  version: '>=3.0',
+  required: get_option('tls'),
+)
+tls_enabled = tls_dep.found()
+if tls_enabled
+  add_project_arguments('-DBHF_ADS_TLS', language: 'cpp')
+endif
+summary('Secure ADS (TLS)', tls_enabled, bool_yn: true)
+
 common_files = files([
   'AdsLib/AdsDef.cpp',
   'AdsLib/AdsDevice.cpp',
@@ -40,6 +51,9 @@ router_files = files([
   'AdsLib/standalone/AmsSocket.cpp',
   'AdsLib/standalone/NotificationDispatcher.cpp',
 ])
+if tls_enabled
+  router_files += files('AdsLib/standalone/TlsSocket.cpp')
+endif
 
 install_headers(
   'AdsLib/AdsDef.h',
@@ -105,11 +119,15 @@ libs = [
   meson.get_compiler('cpp').find_library('ws2_32', required: false),
   dependency('threads'),
 ]
+if tls_enabled
+  libs += tls_dep
+endif
 
 adslib = static_library('AdsLib',
   [common_files, router_files],
   include_directories: inc,
   install: true,
+  dependencies: libs,
 )
 
 adslib_so = shared_library('AdsLib',

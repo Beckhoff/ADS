@@ -8,6 +8,8 @@
 #include "GatewayConfig.h"
 #include "Log.h"
 
+#include <stdexcept>
+
 static AmsRouter &GetRouter()
 {
 	static AmsRouter router;
@@ -35,17 +37,23 @@ namespace ads
 {
 long AddLocalRoute(const AmsNetId ams, const GatewayConfig &gw)
 {
+#if !defined(BHF_ADS_TLS)
 	if (TlsConfig::Mode::NONE != gw.tls.mode) {
 		LOG_ERROR(__FUNCTION__ << "(): built without Secure ADS");
 		return ADSERR_DEVICE_SRVNOTSUPP;
 	}
+#endif
 	try {
 		return GetRouter().AddRoute(ams, gw);
 	} catch (const std::bad_alloc &) {
 		return GLOBALERR_NO_MEMORY;
+	} catch (const std::invalid_argument &e) {
+		LOG_ERROR(__FUNCTION__ << "(): " << e.what());
+		return ADSERR_CLIENT_INVALIDPARM;
 	} catch (const Socket::TimeoutEx &) {
 		return ADSERR_CLIENT_SYNCTIMEOUT;
-	} catch (const std::runtime_error &) {
+	} catch (const std::runtime_error &e) {
+		LOG_ERROR(__FUNCTION__ << "(): " << e.what());
 		return GLOBALERR_TARGET_PORT;
 	}
 }

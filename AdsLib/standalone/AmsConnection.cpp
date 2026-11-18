@@ -5,6 +5,11 @@
 
 #include "AmsConnection.h"
 #include "Log.h"
+#if defined(BHF_ADS_TLS)
+#include "TlsSocket.h"
+#endif
+
+#include <stdexcept>
 
 AmsResponse::AmsResponse()
 	: request(nullptr)
@@ -66,11 +71,29 @@ AmsConnection::DispatcherListGet(const VirtualConnection &connection)
 	return {};
 }
 
+static AmsSocket *ConnectTo(const struct addrinfo *const destination,
+			    const bhf::ads::GatewayConfig &gw,
+			    const AmsNetId &localNetId)
+{
+	if (bhf::ads::TlsConfig::Mode::NONE == gw.tls.mode) {
+		return new AmsSocket{ destination, gw.connectTmms };
+	}
+#if defined(BHF_ADS_TLS)
+	TlsSocket::Validate(gw.tls);
+	return new TlsSocket{ destination, gw.connectTmms, gw.tls, localNetId };
+#else
+	(void)localNetId;
+	throw std::runtime_error("AdsLib was built without Secure ADS");
+#endif
+}
+
 AmsConnection::AmsConnection(Router &__router,
 			     const struct addrinfo *const destination,
-			     const bhf::ads::GatewayConfig &gw)
+			     const bhf::ads::GatewayConfig &gw,
+			     const AmsNetId &localNetId)
 	: router(__router)
-	, socket(new AmsSocket{ destination, gw.connectTmms })
+	, socket(ConnectTo(destination, gw, localNetId))
+	, tls(gw.tls)
 	, closed(false)
 	, refCount(0)
 	, invokeId(0)
@@ -129,6 +152,32 @@ long AmsConnection::DeleteNotification(const AmsAddr &amsAddr, uint32_t hNotify,
 bool AmsConnection::IsConnectedTo(const struct addrinfo *targetAddresses) const
 {
 	return socket->IsConnectedTo(targetAddresses);
+}
+
+bool AmsConnection::Carries(const bhf::ads::TlsConfig &config) const
+{
+	using Mode = bhf::ads::TlsConfig::Mode;
+	if ((tls.mode != config.mode) || (Mode::NONE == tls.mode)) {
+		return tls.mode == config.mode;
+	}
+	if ((tls.certFile != config.certFile) ||
+	    (tls.hostname != config.hostname)) {
+		return false;
+	}
+	if (Mode::SHARED_CA == tls.mode) {
+		return tls.caFile == config.caFile;
+	}
+#if defined(BHF_ADS_TLS)
+	/** both are validated, so they are hex, but maybe written apart */
+	if (bhf::ads::ParseHex(tls.fingerprint) !=
+	    bhf::ads::ParseHex(config.fingerprint)) {
+		return false;
+	}
+	return config.username.empty() || ((tls.username == config.username) &&
+					   (tls.password == config.password));
+#else
+	return false;
+#endif
 }
 
 AmsResponse *AmsConnection::Write(AmsRequest &request, const AmsAddr srcAddr)

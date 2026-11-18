@@ -25,6 +25,10 @@ struct AmsRouter : Router {
 
 	[[deprecated]]
 	long AddRoute(AmsNetId ams, const IpV4 &ip);
+	/**
+	 * @param[in] gw plain ADS to port 48898 by default or Secure ADS to
+	 *            port 8016, unless its host contains another port.
+	 */
 	long AddRoute(AmsNetId ams, const bhf::ads::GatewayConfig &gw);
 	void DelRoute(const AmsNetId &ams);
 	AmsConnection *GetConnection(const AmsNetId &pAddr);

@@ -5,6 +5,9 @@
 
 #include "AmsRouter.h"
 #include "Log.h"
+#if defined(BHF_ADS_TLS)
+#include "TlsSocket.h"
+#endif
 
 #include <algorithm>
 
@@ -28,12 +31,20 @@ long AmsRouter::AddRoute(AmsNetId ams, const IpV4 &ip)
 
 long AmsRouter::AddRoute(AmsNetId ams, const bhf::ads::GatewayConfig &gw)
 {
+	const bool secure = bhf::ads::TlsConfig::Mode::NONE != gw.tls.mode;
+#if defined(BHF_ADS_TLS)
+	/** invalid settings fail, even if a connection exists already */
+	if (secure) {
+		TlsSocket::Validate(gw.tls);
+	}
+#endif
 	/**
         DNS lookups are pretty time consuming, we shouldn't do them
         with a looked mutex! So instead we do the lookup first and
         use the results, later.
      */
-	auto hostAddresses = bhf::ads::GetListOfAddresses(gw.host, "48898");
+	auto hostAddresses = bhf::ads::GetListOfAddresses(
+		gw.host, secure ? "8016" : "48898");
 
 	std::unique_lock<std::recursive_mutex> lock(mutex);
 
@@ -41,16 +52,33 @@ long AmsRouter::AddRoute(AmsNetId ams, const bhf::ads::GatewayConfig &gw)
 
 	const auto oldConnection = GetConnection(ams);
 	if (oldConnection &&
-	    !oldConnection->IsConnectedTo(hostAddresses.get())) {
+	    (!oldConnection->Carries(gw.tls) ||
+	     !oldConnection->IsConnectedTo(hostAddresses.get()))) {
 		/**
            There is already a route for this AmsNetId, but with
-           a different IP. The old route has to be deleted, first!
+           a different IP or TLS settings. The old route has to be
+           deleted, first!
          */
 		return ROUTERERR_PORTALREADYINUSE;
 	}
 
+	/** plain and Secure ADS connections to one host exist side by side */
 	for (const auto &conn : connections) {
-		if (conn->IsConnectedTo(hostAddresses.get())) {
+		if ((secure ==
+		     (bhf::ads::TlsConfig::Mode::NONE != conn->tls.mode)) &&
+		    conn->IsConnectedTo(hostAddresses.get())) {
+			/**
+			 * Our trust in the target and its trust in us were
+			 * established with the TLS settings of the connection.
+			 * Different ones would go unchecked.
+			 */
+			if (!conn->Carries(gw.tls)) {
+				LOG_ERROR(
+					"Secure ADS connection to "
+					<< gw.host
+					<< " exists with different TLS settings");
+				return ROUTERERR_PORTALREADYINUSE;
+			}
 			conn->refCount++;
 			mapping[ams] = conn.get();
 			return 0;
@@ -58,11 +86,13 @@ long AmsRouter::AddRoute(AmsNetId ams, const bhf::ads::GatewayConfig &gw)
 	}
 
 	connection_attempts[ams] = {};
+	const auto localNetId = localAddr;
 	lock.unlock();
 
 	try {
-		auto new_connection = std::unique_ptr<AmsConnection>(
-			new AmsConnection{ *this, hostAddresses.get(), gw });
+		auto new_connection =
+			std::unique_ptr<AmsConnection>(new AmsConnection{
+				*this, hostAddresses.get(), gw, localNetId });
 		lock.lock();
 		connection_attempts.erase(ams);
 		connection_attempt_events.notify_all();
