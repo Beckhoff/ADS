@@ -937,6 +937,64 @@ struct TestAmsConnection : test_base<TestAmsConnection> {
 	}
 };
 
+struct TestAmsSocket : test_base<TestAmsSocket> {
+	std::ostream &out;
+
+	TestAmsSocket(std::ostream &outstream)
+		: out(outstream)
+	{
+	}
+
+	/** frames, which contradict their AMS/TCP header, are skipped */
+	void testReadHeader(const std::string &)
+	{
+		static const uint8_t data[] = { 1, 2, 3, 4 };
+		std::vector<uint8_t> stream;
+		const auto append = [&stream](const void *bytes, size_t count) {
+			const auto begin = static_cast<const uint8_t *>(bytes);
+			stream.insert(stream.end(), begin, begin + count);
+		};
+		const auto appendFrame = [&](uint32_t aoeLength,
+					     uint32_t invokeId) {
+			const AmsTcpHeader amsTcpHeader(sizeof(AoEHeader) +
+							sizeof(data));
+			const AoEHeader aoeHeader({}, 851, {}, 30000,
+						  AoEHeader::READ_STATE,
+						  aoeLength, invokeId);
+			append(&amsTcpHeader, sizeof(amsTcpHeader));
+			append(&aoeHeader, sizeof(aoeHeader));
+			append(data, sizeof(data));
+		};
+
+		/** too short to be AoE */
+		const AmsTcpHeader tooShort(sizeof(data));
+		append(&tooShort, sizeof(tooShort));
+		append(data, sizeof(data));
+		appendFrame(sizeof(data) - 1, 1);
+		appendFrame(sizeof(data), 2);
+
+		TestTcpSocket::LoopbackPort server;
+		server.Listen(1);
+		const AmsSocket testee{
+			bhf::ads::GetListOfAddresses(server.address).get(), 1000
+		};
+		const SOCKET peer = accept(server.sock, nullptr, nullptr);
+		fructose_assert(INVALID_SOCKET != peer);
+		fructose_assert(
+			static_cast<int>(stream.size()) ==
+			send(peer,
+			     reinterpret_cast<const char *>(stream.data()),
+			     static_cast<int>(stream.size()), 0));
+		/** a testee, that reads too much, fails rather than hangs */
+		closesocket(peer);
+
+		fructose_assert_eq(2U, testee.ReadHeader().invokeId());
+		uint8_t received[sizeof(data)];
+		testee.Read(received, sizeof(received));
+		fructose_assert(!memcmp(data, received, sizeof(data)));
+	}
+};
+
 int main()
 {
 	std::ostream &errorstream = std::cout;
@@ -1050,6 +1108,11 @@ int main()
 	tcpSocketTest.add_test("testWriteAfterPeerClosed",
 			       &TestTcpSocket::testWriteAfterPeerClosed);
 	failedTests += tcpSocketTest.run();
+
+	TestAmsSocket amsSocketTest(errorstream);
+	amsSocketTest.add_test("testReadHeader",
+			       &TestAmsSocket::testReadHeader);
+	failedTests += amsSocketTest.run();
 
 	return failedTests;
 }
