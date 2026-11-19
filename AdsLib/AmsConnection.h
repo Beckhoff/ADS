@@ -6,14 +6,15 @@
 #pragma once
 
 #include "AmsPort.h"
+#include "AmsSocket.h"
 #include "GatewayConfig.h"
-#include "Sockets.h"
 #include "Router.h"
 
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <future>
+#include <memory>
 #include <thread>
 
 using Timepoint = std::chrono::steady_clock::time_point;
@@ -91,7 +92,7 @@ struct AmsConnection {
     private:
 	friend struct AmsRouter;
 	Router &router;
-	TcpSocket socket;
+	std::unique_ptr<AmsSocket> socket;
 	std::thread receiver;
 	// fulfilled when the receiver thread is done, see ~AmsConnection()
 	std::promise<void> receiverExit;
@@ -105,15 +106,8 @@ struct AmsConnection {
 	void ReceiveFrame(AmsResponse *response, size_t length,
 			  uint32_t aoeError) const;
 	bool ReceiveNotification(const AoEHeader &header);
-	void ReceiveJunk(size_t bytesToRead) const;
-	void Receive(void *buffer, size_t bytesToRead,
-		     timeval *timeout = nullptr) const;
 	void Receive(void *buffer, size_t bytesToRead,
 		     const Timepoint &deadline) const;
-	template <class T> void Receive(T &buffer) const
-	{
-		Receive(&buffer, sizeof(T));
-	}
 	AmsResponse *Write(AmsRequest &request, const AmsAddr srcAddr);
 	void Recv();
 	void TryRecv();

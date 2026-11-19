@@ -70,11 +70,11 @@ AmsConnection::AmsConnection(Router &__router,
 			     const struct addrinfo *const destination,
 			     const bhf::ads::GatewayConfig &gw)
 	: router(__router)
-	, socket(destination, gw.connectTmms)
+	, socket(new AmsSocket{ destination, gw.connectTmms })
 	, closed(false)
 	, refCount(0)
 	, invokeId(0)
-	, ownIp(socket.Connect())
+	, ownIp(socket->Connect())
 {
 	receiver = std::thread(&AmsConnection::TryRecv, this);
 }
@@ -91,13 +91,13 @@ AmsConnection::~AmsConnection()
 	 */
 	static const auto PEER_CLOSE_TIMEOUT = std::chrono::milliseconds(1000);
 
-	socket.ShutdownWrite();
+	socket->ShutdownWrite();
 	if (receiverExit.get_future().wait_for(PEER_CLOSE_TIMEOUT) !=
 	    std::future_status::ready) {
 		LOG_WARN("Peer didn't close the connection within "
 			 << std::dec << PEER_CLOSE_TIMEOUT.count()
 			 << " ms, closing anyway");
-		socket.Shutdown();
+		socket->Shutdown();
 	}
 	receiver.join();
 }
@@ -128,7 +128,7 @@ long AmsConnection::DeleteNotification(const AmsAddr &amsAddr, uint32_t hNotify,
 
 bool AmsConnection::IsConnectedTo(const struct addrinfo *targetAddresses) const
 {
-	return socket.IsConnectedTo(targetAddresses);
+	return socket->IsConnectedTo(targetAddresses);
 }
 
 AmsResponse *AmsConnection::Write(AmsRequest &request, const AmsAddr srcAddr)
@@ -141,10 +141,6 @@ AmsResponse *AmsConnection::Write(AmsRequest &request, const AmsAddr srcAddr)
 				   static_cast<uint32_t>(request.frame.size()),
 				   GetInvokeId() };
 	request.frame.prepend<AoEHeader>(aoeHeader);
-
-	const AmsTcpHeader header{ static_cast<uint32_t>(
-		request.frame.size()) };
-	request.frame.prepend<AmsTcpHeader>(header);
 
 	auto response = Reserve(&request, srcAddr.port);
 
@@ -165,7 +161,7 @@ AmsResponse *AmsConnection::Write(AmsRequest &request, const AmsAddr srcAddr)
 		}
 		return response;
 	}
-	if (request.frame.size() != socket.write(request.frame)) {
+	if (!socket->Write(request.frame)) {
 		response->Release();
 		return nullptr;
 	}
@@ -240,17 +236,6 @@ void AmsResponse::Release()
 }
 
 void AmsConnection::Receive(void *buffer, size_t bytesToRead,
-			    timeval *timeout) const
-{
-	auto pos = reinterpret_cast<uint8_t *>(buffer);
-	while (bytesToRead) {
-		const size_t bytesRead = socket.read(pos, bytesToRead, timeout);
-		bytesToRead -= bytesRead;
-		pos += bytesRead;
-	}
-}
-
-void AmsConnection::Receive(void *buffer, size_t bytesToRead,
 			    const Timepoint &deadline) const
 {
 	const auto now = std::chrono::steady_clock::now();
@@ -262,17 +247,7 @@ void AmsConnection::Receive(void *buffer, size_t bytesToRead,
 	}
 
 	timeval timeout{ (long)(usec / 1000000), (int)(usec % 1000000) };
-	Receive(buffer, bytesToRead, &timeout);
-}
-
-void AmsConnection::ReceiveJunk(size_t bytesToRead) const
-{
-	uint8_t buffer[1024];
-	while (bytesToRead > sizeof(buffer)) {
-		Receive(buffer, sizeof(buffer));
-		bytesToRead -= sizeof(buffer);
-	}
-	Receive(buffer, bytesToRead);
+	socket->Read(buffer, bytesToRead, &timeout);
 }
 
 template <class T>
@@ -285,7 +260,7 @@ void AmsConnection::ReceiveFrame(AmsResponse *const response, size_t bytesLeft,
 
 	if (aoeError) {
 		response->Notify(aoeError);
-		ReceiveJunk(bytesLeft);
+		socket->Skip(bytesLeft);
 		return;
 	}
 
@@ -293,7 +268,7 @@ void AmsConnection::ReceiveFrame(AmsResponse *const response, size_t bytesLeft,
 		LOG_WARN("Frame too short: " << std::dec << bytesLeft << '<'
 					     << sizeof(header));
 		response->Notify(ADSERR_DEVICE_INVALIDSIZE);
-		ReceiveJunk(bytesLeft);
+		socket->Skip(bytesLeft);
 		return;
 	}
 
@@ -302,7 +277,7 @@ void AmsConnection::ReceiveFrame(AmsResponse *const response, size_t bytesLeft,
 			 << std::dec << bytesLeft << '>'
 			 << sizeof(header) + request->bufferLength);
 		response->Notify(ADSERR_DEVICE_INVALIDSIZE);
-		ReceiveJunk(bytesLeft);
+		socket->Skip(bytesLeft);
 		return;
 	}
 
@@ -322,7 +297,7 @@ void AmsConnection::ReceiveFrame(AmsResponse *const response, size_t bytesLeft,
 		LOG_WARN("InvokeId of response: " << std::dec << responseId
 						  << " timed out");
 		response->Notify(ADSERR_CLIENT_SYNCTIMEOUT);
-		ReceiveJunk(bytesLeft);
+		socket->Skip(bytesLeft);
 	}
 }
 
@@ -331,7 +306,7 @@ bool AmsConnection::ReceiveNotification(const AoEHeader &header)
 	const auto dispatcher = DispatcherListGet(
 		VirtualConnection{ header.targetPort(), header.sourceAms() });
 	if (!dispatcher) {
-		ReceiveJunk(header.length());
+		socket->Skip(header.length());
 		LOG_WARN("No dispatcher found for notification");
 		return false;
 	}
@@ -340,7 +315,7 @@ bool AmsConnection::ReceiveNotification(const AoEHeader &header)
 	auto bytesLeft = header.length();
 	const size_t bytesNeeded = sizeof(bytesLeft) + bytesLeft;
 	if ((bytesNeeded < bytesLeft) || (bytesNeeded > ring.BytesFree())) {
-		ReceiveJunk(bytesLeft);
+		socket->Skip(bytesLeft);
 		LOG_WARN("port " << std::dec << header.targetPort()
 				 << " receive buffer was full");
 		return false;
@@ -354,13 +329,13 @@ bool AmsConnection::ReceiveNotification(const AoEHeader &header)
 
 	auto chunk = ring.WriteChunk();
 	while (bytesLeft > chunk) {
-		Receive(ring.write, chunk);
+		socket->Read(ring.write, chunk);
 		ring.Write(chunk);
 		// We already checked bytesLeft > chunk, well it was not obvious enough for MSVC
 		bytesLeft -= static_cast<decltype(bytesLeft)>(chunk);
 		chunk = ring.WriteChunk();
 	}
-	Receive(ring.write, bytesLeft);
+	socket->Read(ring.write, bytesLeft);
 	ring.Write(bytesLeft);
 	dispatcher->Notify();
 	return true;
@@ -393,27 +368,8 @@ void AmsConnection::FailPending()
 
 void AmsConnection::Recv()
 {
-	AmsTcpHeader amsTcpHeader;
-	AoEHeader aoeHeader;
 	for (; ownIp;) {
-		Receive(amsTcpHeader);
-		size_t bytesLeft = amsTcpHeader.length();
-		if (sizeof(aoeHeader) > bytesLeft) {
-			LOG_WARN("Frame to short to be AoE");
-			ReceiveJunk(bytesLeft);
-			continue;
-		}
-
-		Receive(aoeHeader);
-		bytesLeft -= sizeof(aoeHeader);
-		if (aoeHeader.length() != bytesLeft) {
-			LOG_WARN("AoE length " << std::dec << aoeHeader.length()
-					       << " doesn't match the frame: "
-					       << std::dec << bytesLeft);
-			ReceiveJunk(bytesLeft);
-			continue;
-		}
-
+		const auto aoeHeader = socket->ReadHeader();
 		if (aoeHeader.cmdId() == AoEHeader::DEVICE_NOTIFICATION) {
 			ReceiveNotification(aoeHeader);
 			continue;
@@ -423,7 +379,7 @@ void AmsConnection::Recv()
 					   aoeHeader.targetPort());
 		if (!response) {
 			LOG_WARN("No response pending");
-			ReceiveJunk(aoeHeader.length());
+			socket->Skip(aoeHeader.length());
 			continue;
 		}
 
@@ -449,7 +405,7 @@ void AmsConnection::Recv()
 		default:
 			LOG_WARN("Unkown AMS command id");
 			response->Notify(ADSERR_CLIENT_SYNCRESINVALID);
-			ReceiveJunk(aoeHeader.length());
+			socket->Skip(aoeHeader.length());
 		}
 	}
 }

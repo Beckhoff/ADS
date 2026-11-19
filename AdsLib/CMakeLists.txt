@@ -28,6 +28,7 @@ set(LIB_HEADERS
         AmsHeader.h
         AmsPort.h
         AmsRouter.h
+        AmsSocket.h
         ECatAccess.h
         Frame.h
         GatewayConfig.h
@@ -72,6 +73,7 @@ set(STANDALONE_SOURCES
         standalone/AmsNetId.cpp
         standalone/AmsPort.cpp
         standalone/AmsRouter.cpp
+        standalone/AmsSocket.cpp
         standalone/NotificationDispatcher.cpp
 )
 set(STANDALONE_HEADERS

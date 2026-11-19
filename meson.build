@@ -37,6 +37,7 @@ router_files = files([
   'AdsLib/standalone/AmsNetId.cpp',
   'AdsLib/standalone/AmsPort.cpp',
   'AdsLib/standalone/AmsRouter.cpp',
+  'AdsLib/standalone/AmsSocket.cpp',
   'AdsLib/standalone/NotificationDispatcher.cpp',
 ])
 
@@ -53,6 +54,7 @@ install_headers(
   'AdsLib/AmsHeader.h',
   'AdsLib/AmsPort.h',
   'AdsLib/AmsRouter.h',
+  'AdsLib/AmsSocket.h',
   'AdsLib/ECatAccess.h',
   'AdsLib/Frame.h',
   'AdsLib/GatewayConfig.h',
