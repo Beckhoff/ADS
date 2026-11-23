@@ -144,6 +144,11 @@ COMMANDS:
 		Test if file or directory exists
 		$ adstool 5.24.37.144.1.1 file find --maxdepth=0 'C:/TwinCAT'
 
+	fingerprint
+		Read the fingerprint of the certificate a remote TwinCAT router uses for
+		Secure ADS. With self-signed certificates, it identifies the router.
+		$ adstool 192.168.0.231 fingerprint
+
 	license < onlineinfo | platformid | systemid | volumeno >
 		Read license information from device.
 	examples:
@@ -533,6 +538,16 @@ int RunLicense(const AmsNetId netid, const uint16_t port,
 				       << command << "'\n");
 		return -1;
 	}
+}
+
+int RunFingerprint(const std::string &remote)
+{
+	std::string fingerprint;
+	const auto status = bhf::ads::GetRemoteFingerprint(remote, fingerprint);
+	if (!status) {
+		std::cout << fingerprint << '\n';
+	}
+	return status;
 }
 
 int RunNetId(const std::string &remote)
@@ -982,6 +997,8 @@ int ParseCommand(int argc, const char *argv[])
 	const auto cmd = args.Pop<const char *>("Command is missing");
 	if (!strcmp("addroute", cmd)) {
 		return Run(std::bind(RunAddRoute, netId, args), retries);
+	} else if (!strcmp("fingerprint", cmd)) {
+		return Run(std::bind(RunFingerprint, netId), retries);
 	} else if (!strcmp("netid", cmd)) {
 		return Run(std::bind(RunNetId, netId), retries);
 	}

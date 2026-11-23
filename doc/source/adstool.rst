@@ -102,6 +102,11 @@ file write [--append] <path>
 Read data from stdin write to the file at <path>. File content will be
 overwritten unless '--append' is specified.
 
+fingerprint
+"""""""""""
+Read the SHA-256 fingerprint of the certificate a remote TwinCAT router uses for
+Secure ADS. With self-signed certificates, it identifies the router.
+
 license onlineinfo
 """"""""""""""""""
 Show active licenses on device.
@@ -323,6 +328,20 @@ Copy local file to remote:
 .. code-block:: shell
 
 	$ adstool 5.24.37.144.1.1 file write 'C:\Windows\explorer.exe' < ./explorer.exe
+
+fingerprint
+"""""""""""
+Read the fingerprint of the certificate for Secure ADS:
+
+.. code-block:: shell
+
+	$ adstool 192.168.0.231 fingerprint
+	a4cf53b85f33d921fea9d1011a3bcc36e61f07a037affe01176e743a2fa064aa
+
+.. warning::
+	The command `fingerprint` reads the fingerprint over the network without
+	any protection. Before you trust it, verify it through a trusted channel,
+	e.g. on the target itself.
 
 license
 """""""
