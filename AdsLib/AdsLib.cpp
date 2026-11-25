@@ -282,6 +282,18 @@ long AdsAddRouteEx(const AmsNetId ams, const char *ip,
 	return bhf::ads::AddLocalRoute(ams, gw);
 }
 
+long AdsAddRouteSharedCa(const AmsNetId ams, const char *ip,
+			 const char *certFile, const char *caFile,
+			 const uint32_t connectTmms)
+{
+	bhf::ads::GatewayConfig gw{ ip };
+	gw.connectTmms = connectTmms;
+	gw.tls.mode = bhf::ads::TlsConfig::Mode::SHARED_CA;
+	gw.tls.certFile = ToString(certFile);
+	gw.tls.caFile = ToString(caFile);
+	return bhf::ads::AddLocalRoute(ams, gw);
+}
+
 long AdsAddRouteSelfSigned(const AmsNetId ams, const char *ip,
 			   const char *certFile, const char *fingerprint,
 			   const char *username, const char *password,

@@ -33,6 +33,21 @@ long AdsAddRoute(AmsNetId ams, const char *ip);
 long AdsAddRouteEx(AmsNetId ams, const char *ip, uint32_t connectTmms);
 
 /**
+ * Add a Secure ADS route to the target system, which uses certificates
+ * signed by a CA, that signed the certificate of the target system, too.
+ * See bhf::ads::TlsConfig for details.
+ * @param[in] ams address of the target system
+ * @param[in] ip address of the target system, by default on TCP port 8016
+ * @param[in] certFile our certificate and its private key, see
+ *            bhf::ads::TlsConfig::certFile
+ * @param[in] caFile the CA certificates as PEM file
+ * @param[in] connectTmms Timeout in ms for establishing the connection
+ * @return [ADS Return Code](https://infosys.beckhoff.com/content/1031/tcadscommon/html/ads_returncodes.htm?id=1666172286265530469)
+ */
+long AdsAddRouteSharedCa(AmsNetId ams, const char *ip, const char *certFile,
+			 const char *caFile, uint32_t connectTmms);
+
+/**
  * Add a Secure ADS route to the target system, which uses self-signed
  * certificates. See bhf::ads::TlsConfig for details.
  * @param[in] ams address of the target system
