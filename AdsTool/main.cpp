@@ -20,8 +20,10 @@
 #include "bhf/ParameterList.h"
 #include "bhf/StringToInteger.h"
 #include "bhf/WindowsQuirks.h"
+#include "bhf/wrap_filesystem.h"
 #include <algorithm>
 #include <cstring>
+#include <fstream>
 #include <iostream>
 #include <set>
 #include <thread>
@@ -47,7 +49,7 @@ USAGE:
 	port: AmsPort if omitted the default is command specific
 
 OPTIONS:
-	--connect-timeout=<ms> Give up connecting to --gw after <ms> milliseconds (standalone mode only, default: 20000)
+	--connect-timeout=<ms> Give up connecting to --gw or --tls-gw after <ms> milliseconds (standalone mode only, default: 20000)
 	--gw=<hostname> or IP address of your AmsNetId target (mandatory in standalone mode)
 	--help Show this message on stdout
 	--localams=<netid> Specify your own AmsNetId (by default derived from local IP + ".1.1")
@@ -58,6 +60,13 @@ OPTIONS:
 		3 error   | Don't care about warnigs, show errors only
 		4 silent  | Stay silent, don't log anything
 	--retry=<retries> Number of attemps to retry the entire command.
+	--tls-cert=<file> Your self-signed certificate and its private key (PEM), or an OpenSSL store URI (needs --tls-gw)
+	--tls-credentials=<file> Let --tls-gw add a route for --tls-cert, authorized by the credentials of a user on it.
+		<file> contains lines "username=<user>" and "password=<password>", like for mount.cifs.
+		Later connections with the certificate don't need them anymore.
+	--tls-fingerprint=<sha256> of the certificate of --tls-gw, see command 'fingerprint'
+	--tls-gw=<hostname> or IP address of your AmsNetId target, like --gw, but with Secure ADS to TCP port 8016.
+		Needs --tls-cert and --tls-fingerprint.
 	--version Show version on stdout
 
 COMMANDS:
@@ -146,7 +155,7 @@ COMMANDS:
 
 	fingerprint
 		Read the fingerprint of the certificate a remote TwinCAT router uses for
-		Secure ADS. With self-signed certificates, it identifies the router.
+		Secure ADS. --tls-fingerprint needs it to identify the router.
 		$ adstool 192.168.0.231 fingerprint
 
 	license < onlineinfo | platformid | systemid | volumeno >
@@ -958,6 +967,79 @@ template <typename T> int Run(T f, size_t retries)
 	return result;
 }
 
+/**
+ * Read username and password from a file of "key=value" lines, like
+ * mount.cifs reads its credentials file. Unlike command line options,
+ * other users can't see them in the process list.
+ */
+static void ReadCredentials(const std::string &path, bhf::ads::TlsConfig &tls)
+{
+	std::ifstream file{ path };
+	if (!file) {
+		throw std::runtime_error("opening '" + path + "' failed");
+	}
+	bhf::WarnIfAccessibleByOthers(path);
+	std::string line;
+	while (std::getline(file, line)) {
+		if (!line.empty() && ('\r' == line.back())) {
+			line.pop_back();
+		}
+		if (line.empty() || ('#' == line[0])) {
+			continue;
+		}
+		const auto equals = line.find('=');
+		const auto key = line.substr(0, equals);
+		if (std::string::npos == equals) {
+			throw std::runtime_error(
+				"'" + path + "' contains a line without '='");
+		} else if (key == "password") {
+			tls.password = line.substr(equals + 1);
+		} else if (key == "username") {
+			tls.username = line.substr(equals + 1);
+		} else {
+			throw std::runtime_error("'" + path +
+						 "' contains unknown key '" +
+						 key + "'");
+		}
+	}
+}
+
+/**
+ * --gw selects plain ADS, --tls-gw Secure ADS with the --tls-* options.
+ * AdsLib checks, whether they are complete.
+ */
+static bhf::ads::GatewayConfig ParseGateway(const bhf::ParameterList &global)
+{
+	const auto plain = global.Get<std::string>("--gw");
+	const auto secure = global.Get<std::string>("--tls-gw");
+	bhf::ads::TlsConfig tls;
+	tls.certFile = global.Get<std::string>("--tls-cert");
+	tls.fingerprint = global.Get<std::string>("--tls-fingerprint");
+	const auto credentials = global.Get<std::string>("--tls-credentials");
+
+	if (!plain.empty() && !secure.empty()) {
+		usage("Use either --gw or --tls-gw\n");
+	}
+	/** never fall back to plain ADS, if Secure ADS was asked for */
+	if (secure.empty() &&
+	    (!tls.certFile.empty() || !tls.fingerprint.empty() ||
+	     !credentials.empty())) {
+		usage("--tls-* options need --tls-gw\n");
+	}
+	if (!credentials.empty()) {
+		ReadCredentials(credentials, tls);
+	}
+
+	auto gw = bhf::ads::GatewayConfig{ secure.empty() ? plain : secure };
+	gw.connectTmms =
+		global.Get<uint32_t>("--connect-timeout", gw.connectTmms);
+	if (!secure.empty()) {
+		tls.mode = bhf::ads::TlsConfig::Mode::SELF_SIGNED;
+		gw.tls = tls;
+	}
+	return gw;
+}
+
 int ParseCommand(int argc, const char *argv[])
 {
 	auto args = bhf::Commandline{ usage, argc, argv };
@@ -985,12 +1067,14 @@ int ParseCommand(int argc, const char *argv[])
 		{ "--localams" },
 		{ "--log-level" },
 		{ "--retry" },
+		{ "--tls-cert" },
+		{ "--tls-credentials" },
+		{ "--tls-fingerprint" },
+		{ "--tls-gw" },
 	};
 	args.Parse(global);
 
-	auto gw = bhf::ads::GatewayConfig{ global.Get<std::string>("--gw") };
-	gw.connectTmms =
-		global.Get<uint32_t>("--connect-timeout", gw.connectTmms);
+	const auto gw = ParseGateway(global);
 	const auto retries = global.Get<size_t>("--retry", 0);
 	const auto localNetId = global.Get<std::string>("--localams");
 	if (!localNetId.empty()) {

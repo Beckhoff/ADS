@@ -25,7 +25,7 @@ OPTIONS
 
 --connect-timeout=<ms>
 """"""""""""""""""""""
-Give up connecting to --gw after <ms> milliseconds, by default after 20000 ms.
+Give up connecting to --gw or --tls-gw after <ms> milliseconds, by default after 20000 ms.
 The operating system might give up earlier on its own. tcadstool ignores this
 option, because the TwinCAT router manages its connections itself.
 
@@ -57,9 +57,79 @@ Messages will be shown if their own level is equal or less to verbosity.
 """""""""""""""""
 Number of attemps to retry the entire command.
 
+--tls-cert=<file>
+"""""""""""""""""
+Your self-signed certificate and its private key as PEM, both in one file.
+Instead of a file, it takes an OpenSSL store URI for any provider configured
+in openssl.cnf, e.g. `pkcs11:token=...` for a YubiKey or another token with
+pkcs11-provider. adstool doesn't prompt for a PIN, it has to come from the URI
+or the provider configuration.
+
+--tls-credentials=<file>
+""""""""""""""""""""""""
+Ask --tls-gw to add a route for --tls-cert, authorized by the credentials of a
+user on the target. Later connections with that certificate don't need them
+anymore. Like the credentials file of mount.cifs, <file> contains lines of
+`key=value`, empty lines and lines starting with `#` are ignored:
+
+.. code-block:: shell
+
+	username=Administrator
+	password=1
+
+Unlike command line options, other users can't see the credentials in the
+process list. Protect the file like the password itself, adstool warns, if
+others can access it. To read the credentials from stdin, use
+`--tls-credentials=/dev/stdin`, except with commands, which read their data
+from stdin.
+
+--tls-fingerprint=<sha256>
+""""""""""""""""""""""""""
+The SHA-256 fingerprint of the certificate of --tls-gw, which identifies it,
+see command `fingerprint`. Upper and lower case hex digits work, optionally
+separated by ':'.
+
+--tls-gw=<hostname>
+"""""""""""""""""""
+Like --gw, but with Secure ADS: ADS over TLS 1.2 or 1.3, whichever the target
+speaks, to TCP port 8016, instead of plain ADS to TCP port 48898. To use
+another port, append it like --tls-gw=192.168.0.231:8017. Needs --tls-cert and
+--tls-fingerprint. tcadstool ignores it, because the TwinCAT router manages its
+connections itself.
+
 --version
 """""""""
 Show version on stdout
+
+SECURE ADS
+==========
+Out of the box, TwinCAT 3.1.4024 or newer offers Secure ADS with self-signed
+certificates. Create one for adstool, with its private key in the same file:
+
+.. code-block:: shell
+
+	$ openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -subj "/CN=$(hostname)" -keyout adstool.pem -out adstool.pem
+
+On first contact, let the target add a route for it with the credentials of
+its Administrator, see --tls-credentials. Afterwards, the certificate is
+enough:
+
+.. code-block:: shell
+
+	$ adstool 192.168.0.231 netid
+	192.168.0.231.1.1
+	$ adstool 192.168.0.231 fingerprint
+	a4cf53b85f33d921fea9d1011a3bcc36e61f07a037affe01176e743a2fa064aa
+	$ credentials="$(mktemp)"
+	$ printf 'username=Administrator\npassword=1\n' > "${credentials}"
+	$ adstool 192.168.0.231.1.1 --tls-gw=192.168.0.231 --tls-cert=adstool.pem --tls-fingerprint=a4cf53b85f33d921fea9d1011a3bcc36e61f07a037affe01176e743a2fa064aa --tls-credentials="${credentials}" state
+	$ rm "${credentials}"
+	$ adstool 192.168.0.231.1.1 --tls-gw=192.168.0.231 --tls-cert=adstool.pem --tls-fingerprint=a4cf53b85f33d921fea9d1011a3bcc36e61f07a037affe01176e743a2fa064aa state
+
+.. warning::
+	The command `fingerprint` reads the fingerprint over the network without
+	any protection. Before you trust it, verify it through a trusted channel,
+	e.g. on the target itself.
 
 COMMANDS
 ===========
@@ -105,7 +175,7 @@ overwritten unless '--append' is specified.
 fingerprint
 """""""""""
 Read the SHA-256 fingerprint of the certificate a remote TwinCAT router uses for
-Secure ADS. With self-signed certificates, it identifies the router.
+Secure ADS. --tls-fingerprint needs it to identify the router.
 
 license onlineinfo
 """"""""""""""""""
@@ -238,6 +308,45 @@ STRING default output as raw bytes
 
 EXAMPLES
 ========
+
+addroute with TLS
+"""""""""""""""""
+Create a self-signed certificate for adstool, with its private key in the same
+file. Protect it like a password, anyone with this file can use the route:
+
+.. code-block:: shell
+
+	$ (umask 077 && openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -subj "/CN=$(hostname)" -keyout adstool.pem -out adstool.pem)
+
+Read the AmsNetId and the fingerprint of the target. Both come over the network
+without any protection, compare them with the ones shown on the target, before
+you trust them:
+
+.. code-block:: shell
+
+	$ adstool 192.168.0.231 netid
+	192.168.0.231.1.1
+	$ adstool 192.168.0.231 fingerprint
+	a4cf53b85f33d921fea9d1011a3bcc36e61f07a037affe01176e743a2fa064aa
+
+Let the target add a route for the certificate, authorized by the credentials
+of its Administrator. Any command does, `state` shows the route works. The
+credentials are only needed this once, so delete them afterwards:
+
+.. code-block:: shell
+
+	$ credentials="$(mktemp)"
+	$ printf 'username=Administrator\npassword=1\n' > "${credentials}"
+	$ adstool 192.168.0.231.1.1 --tls-gw=192.168.0.231 --tls-cert=adstool.pem --tls-fingerprint=a4cf53b85f33d921fea9d1011a3bcc36e61f07a037affe01176e743a2fa064aa --tls-credentials="${credentials}" state
+	5
+	$ rm "${credentials}"
+
+From now on, the certificate is enough:
+
+.. code-block:: shell
+
+	$ adstool 192.168.0.231.1.1 --tls-gw=192.168.0.231 --tls-cert=adstool.pem --tls-fingerprint=a4cf53b85f33d921fea9d1011a3bcc36e61f07a037affe01176e743a2fa064aa state
+	5
 
 addroute
 """"""""

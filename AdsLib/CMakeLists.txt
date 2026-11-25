@@ -58,6 +58,7 @@ set(BHF_HEADERS
         bhf/ParameterList.h
         bhf/StringToInteger.h
         bhf/WindowsQuirks.h
+        bhf/wrap_filesystem.h
 )
 
 set(TWINCAT_SOURCES

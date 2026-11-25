@@ -95,6 +95,7 @@ install_headers(
   'AdsLib/bhf/ParameterList.h',
   'AdsLib/bhf/StringToInteger.h',
   'AdsLib/bhf/WindowsQuirks.h',
+  'AdsLib/bhf/wrap_filesystem.h',
   subdir: 'AdsLib/bhf'
 )
 
