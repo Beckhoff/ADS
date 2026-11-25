@@ -57,9 +57,16 @@ Messages will be shown if their own level is equal or less to verbosity.
 """""""""""""""""
 Number of attemps to retry the entire command.
 
+--tls-ca=<file>
+"""""""""""""""
+Use certificates signed by a shared CA, instead of self-signed ones. <file>
+contains the certificates of that CA as PEM, which have to have signed the
+certificate of --tls-gw. As the CA identifies the target and authorizes us,
+--tls-fingerprint and --tls-credentials don't apply.
+
 --tls-cert=<file>
 """""""""""""""""
-Your self-signed certificate and its private key as PEM, both in one file.
+Your certificate and its private key as PEM, both in one file.
 Instead of a file, it takes an OpenSSL store URI for any provider configured
 in openssl.cnf, e.g. `pkcs11:token=...` for a YubiKey or another token with
 pkcs11-provider. adstool doesn't prompt for a PIN, it has to come from the URI
@@ -94,8 +101,8 @@ separated by ':'.
 Like --gw, but with Secure ADS: ADS over TLS 1.2 or 1.3, whichever the target
 speaks, to TCP port 8016, instead of plain ADS to TCP port 48898. To use
 another port, append it like --tls-gw=192.168.0.231:8017. Needs --tls-cert and
---tls-fingerprint. tcadstool ignores it, because the TwinCAT router manages its
-connections itself.
+--tls-fingerprint or --tls-ca. tcadstool ignores it, because the TwinCAT router
+manages its connections itself.
 
 --version
 """""""""
@@ -130,6 +137,22 @@ enough:
 	The command `fingerprint` reads the fingerprint over the network without
 	any protection. Before you trust it, verify it through a trusted channel,
 	e.g. on the target itself.
+
+Targets set up for certificates of a shared CA need neither a fingerprint nor
+credentials:
+
+.. code-block:: shell
+
+	$ adstool 192.168.0.231.1.1 --tls-gw=192.168.0.231 --tls-cert=adstool.pem --tls-ca=ca.pem state
+
+To get such a certificate, create a key and a certificate request for it, let
+the CA sign the request and put the certificate and the key into one file:
+
+.. code-block:: shell
+
+	$ openssl req -new -newkey rsa:2048 -nodes -subj "/CN=$(hostname)" -keyout key.pem -out adstool.csr
+	$ openssl x509 -req -in adstool.csr -CA ca.pem -CAkey ca.key -days 3650 -out cert.pem
+	$ cat cert.pem key.pem > adstool.pem
 
 COMMANDS
 ===========
@@ -346,6 +369,29 @@ From now on, the certificate is enough:
 .. code-block:: shell
 
 	$ adstool 192.168.0.231.1.1 --tls-gw=192.168.0.231 --tls-cert=adstool.pem --tls-fingerprint=a4cf53b85f33d921fea9d1011a3bcc36e61f07a037affe01176e743a2fa064aa state
+	5
+
+TLS with a CA signed certificate
+""""""""""""""""""""""""""""""""
+Targets set up for certificates of a shared CA accept every certificate signed
+by it, there is no route to add. Create a key and a certificate request, let
+the CA sign it and put the certificate and the key into one file. The CA
+identifies the target, too, so neither a fingerprint nor credentials are
+needed:
+
+.. code-block:: shell
+
+	# a directory only we can access, for the intermediate files
+	$ tmp="$(mktemp -d)"
+	# create a key and a certificate request for it
+	$ openssl req -new -newkey rsa:2048 -nodes -subj "/CN=$(hostname)" -keyout "${tmp}/adstool.key" -out "${tmp}/adstool.csr"
+	# let the CA sign the request, which gives us the certificate
+	$ openssl x509 -req -in "${tmp}/adstool.csr" -CA ca.pem -CAkey ca.key -days 3650 -out "${tmp}/adstool.crt"
+	# put the certificate and the key into one file for --tls-cert
+	$ (umask 077 && cat "${tmp}/adstool.crt" "${tmp}/adstool.key" > adstool.pem)
+	$ rm -r "${tmp}"
+	# connect, the CA identifies the target and authorizes us
+	$ adstool 192.168.0.231.1.1 --tls-gw=192.168.0.231 --tls-cert=adstool.pem --tls-ca=ca.pem state
 	5
 
 addroute

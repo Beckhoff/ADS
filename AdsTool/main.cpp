@@ -60,13 +60,14 @@ OPTIONS:
 		3 error   | Don't care about warnigs, show errors only
 		4 silent  | Stay silent, don't log anything
 	--retry=<retries> Number of attemps to retry the entire command.
-	--tls-cert=<file> Your self-signed certificate and its private key (PEM), or an OpenSSL store URI (needs --tls-gw)
+	--tls-ca=<file> Use certificates signed by a shared CA, instead of self-signed ones. <file> contains that CA (PEM).
+	--tls-cert=<file> Your certificate and its private key (PEM), or an OpenSSL store URI (needs --tls-gw)
 	--tls-credentials=<file> Let --tls-gw add a route for --tls-cert, authorized by the credentials of a user on it.
 		<file> contains lines "username=<user>" and "password=<password>", like for mount.cifs.
 		Later connections with the certificate don't need them anymore.
 	--tls-fingerprint=<sha256> of the certificate of --tls-gw, see command 'fingerprint'
 	--tls-gw=<hostname> or IP address of your AmsNetId target, like --gw, but with Secure ADS to TCP port 8016.
-		Needs --tls-cert and --tls-fingerprint.
+		Needs --tls-cert and --tls-fingerprint or --tls-ca.
 	--version Show version on stdout
 
 COMMANDS:
@@ -1005,7 +1006,8 @@ static void ReadCredentials(const std::string &path, bhf::ads::TlsConfig &tls)
 }
 
 /**
- * --gw selects plain ADS, --tls-gw Secure ADS with the --tls-* options.
+ * --gw selects plain ADS, --tls-gw Secure ADS with the --tls-* options:
+ * with --tls-ca certificates of a shared CA, otherwise self-signed ones.
  * AdsLib checks, whether they are complete.
  */
 static bhf::ads::GatewayConfig ParseGateway(const bhf::ParameterList &global)
@@ -1013,6 +1015,7 @@ static bhf::ads::GatewayConfig ParseGateway(const bhf::ParameterList &global)
 	const auto plain = global.Get<std::string>("--gw");
 	const auto secure = global.Get<std::string>("--tls-gw");
 	bhf::ads::TlsConfig tls;
+	tls.caFile = global.Get<std::string>("--tls-ca");
 	tls.certFile = global.Get<std::string>("--tls-cert");
 	tls.fingerprint = global.Get<std::string>("--tls-fingerprint");
 	const auto credentials = global.Get<std::string>("--tls-credentials");
@@ -1022,9 +1025,15 @@ static bhf::ads::GatewayConfig ParseGateway(const bhf::ParameterList &global)
 	}
 	/** never fall back to plain ADS, if Secure ADS was asked for */
 	if (secure.empty() &&
-	    (!tls.certFile.empty() || !tls.fingerprint.empty() ||
-	     !credentials.empty())) {
+	    (!tls.caFile.empty() || !tls.certFile.empty() ||
+	     !tls.fingerprint.empty() || !credentials.empty())) {
 		usage("--tls-* options need --tls-gw\n");
+	}
+	/** a shared CA identifies the target and authorizes us */
+	if (!tls.caFile.empty() &&
+	    (!tls.fingerprint.empty() || !credentials.empty())) {
+		usage("--tls-ca doesn't take --tls-fingerprint or "
+		      "--tls-credentials\n");
 	}
 	if (!credentials.empty()) {
 		ReadCredentials(credentials, tls);
@@ -1034,7 +1043,9 @@ static bhf::ads::GatewayConfig ParseGateway(const bhf::ParameterList &global)
 	gw.connectTmms =
 		global.Get<uint32_t>("--connect-timeout", gw.connectTmms);
 	if (!secure.empty()) {
-		tls.mode = bhf::ads::TlsConfig::Mode::SELF_SIGNED;
+		tls.mode = tls.caFile.empty() ?
+				   bhf::ads::TlsConfig::Mode::SELF_SIGNED :
+				   bhf::ads::TlsConfig::Mode::SHARED_CA;
 		gw.tls = tls;
 	}
 	return gw;
@@ -1067,6 +1078,7 @@ int ParseCommand(int argc, const char *argv[])
 		{ "--localams" },
 		{ "--log-level" },
 		{ "--retry" },
+		{ "--tls-ca" },
 		{ "--tls-cert" },
 		{ "--tls-credentials" },
 		{ "--tls-fingerprint" },
