@@ -264,6 +264,11 @@ long GetRemoteFingerprint(const std::string &remote, std::string &fingerprint)
 }
 }
 
+static std::string ToString(const char *const str)
+{
+	return str ? str : "";
+}
+
 long AdsAddRoute(const AmsNetId ams, const char *ip)
 {
 	return bhf::ads::AddLocalRoute(ams, ip);
@@ -274,6 +279,21 @@ long AdsAddRouteEx(const AmsNetId ams, const char *ip,
 {
 	bhf::ads::GatewayConfig gw{ ip };
 	gw.connectTmms = connectTmms;
+	return bhf::ads::AddLocalRoute(ams, gw);
+}
+
+long AdsAddRouteSelfSigned(const AmsNetId ams, const char *ip,
+			   const char *certFile, const char *fingerprint,
+			   const char *username, const char *password,
+			   const uint32_t connectTmms)
+{
+	bhf::ads::GatewayConfig gw{ ip };
+	gw.connectTmms = connectTmms;
+	gw.tls.mode = bhf::ads::TlsConfig::Mode::SELF_SIGNED;
+	gw.tls.certFile = ToString(certFile);
+	gw.tls.fingerprint = ToString(fingerprint);
+	gw.tls.username = ToString(username);
+	gw.tls.password = ToString(password);
 	return bhf::ads::AddLocalRoute(ams, gw);
 }
 
