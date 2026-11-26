@@ -975,9 +975,16 @@ int ParseCommand(int argc, const char *argv[])
 	const auto port = bhf::try_stoi<uint16_t>(str + split);
 	LOG_VERBOSE("NetId>" << netId << "< port>" << port << "<\n");
 
+	/**
+	 * One option per line keeps diffs small, the empty comment stops
+	 * clang-format from laying them out in columns.
+	 */
 	bhf::ParameterList global = {
-		{ "--connect-timeout" }, { "--gw" },	{ "--localams" },
-		{ "--log-level" },	 { "--retry" },
+		{ "--connect-timeout" }, //
+		{ "--gw" },
+		{ "--localams" },
+		{ "--log-level" },
+		{ "--retry" },
 	};
 	args.Parse(global);
 
