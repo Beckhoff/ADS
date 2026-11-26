@@ -38,8 +38,13 @@ struct TlsConfig {
 	/**
 	 * SHARED_CA, SELF_SIGNED: our certificate, followed by its chain, and
 	 * its private key, both in one PEM file or behind one OpenSSL store
-	 * URI. Nothing prompts for a passphrase or PIN, so a key in a file
-	 * must not be encrypted. To create a self-signed one:
+	 * URI. The key can stay in hardware, e.g. "pkcs11:token=...;object=..."
+	 * for a YubiKey with pkcs11-provider, "handle:0x81000001" or a PEM file
+	 * with a "TSS2 PRIVATE KEY" for a TPM with tpm2-openssl. Such keys are
+	 * detected and the provider they need gets loaded, it only has to be
+	 * installed. Nothing prompts for a passphrase or PIN, so a key in a
+	 * file must not be encrypted and a PIN has to come from the URI. To
+	 * create a self-signed one:
 	 *   openssl req -x509 -newkey rsa:2048 -nodes -days 3650
 	 *     -subj "/CN=$(hostname)" -keyout cert.pem -out cert.pem
 	 */

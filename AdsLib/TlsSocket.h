@@ -109,6 +109,10 @@ struct TlsSocket : AmsSocket {
 	using Deadline = std::chrono::steady_clock::time_point;
 
 	struct Free {
+		void operator()(OSSL_LIB_CTX *ctx) const
+		{
+			OSSL_LIB_CTX_free(ctx);
+		}
 		void operator()(SSL_CTX *ctx) const
 		{
 			SSL_CTX_free(ctx);
@@ -118,6 +122,11 @@ struct TlsSocket : AmsSocket {
 			SSL_free(ssl);
 		}
 	};
+	/**
+	 * Only set, if the key needs an OpenSSL provider, see
+	 * CreateLibCtx(). Declared before m_Ctx, so it gets freed last.
+	 */
+	std::unique_ptr<OSSL_LIB_CTX, Free> m_LibCtx;
 	std::unique_ptr<SSL_CTX, Free> m_Ctx;
 	/** declared after m_Ctx, so it gets freed first */
 	std::unique_ptr<SSL, Free> m_Ssl;
@@ -137,6 +146,7 @@ struct TlsSocket : AmsSocket {
 		  Deadline start);
 	size_t ReadSome(uint8_t *buffer, size_t maxBytes,
 			timeval *timeout) const override;
+	static OSSL_LIB_CTX *CreateLibCtx(const bhf::ads::TlsConfig &config);
 	void ConfigureCertificate(const bhf::ads::TlsConfig &config);
 	void Handshake(const Deadline *deadline);
 	void CheckFingerprint(const std::string &fingerprint) const;

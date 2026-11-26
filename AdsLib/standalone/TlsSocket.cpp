@@ -8,12 +8,14 @@
 
 #include <openssl/err.h>
 #include <openssl/evp.h>
+#include <openssl/provider.h>
 #include <openssl/store.h>
 #include <openssl/x509.h>
 
 #include <algorithm>
 #include <cerrno>
 #include <cstring>
+#include <fstream>
 #include <limits>
 #include <memory>
 #include <stdexcept>
@@ -46,11 +48,12 @@ using StoreInfo =
  * supports, like "pkcs11:..." for a token. OpenSSL tries uri as a file
  * first, so Windows paths with a drive letter work, too.
  */
-static std::vector<StoreInfo> LoadObjects(const std::string &uri)
+static std::vector<StoreInfo> LoadObjects(OSSL_LIB_CTX *const libCtx,
+					  const std::string &uri)
 {
 	std::unique_ptr<OSSL_STORE_CTX, decltype(&OSSL_STORE_close)> store{
-		OSSL_STORE_open(uri.c_str(), nullptr, nullptr, nullptr,
-				nullptr),
+		OSSL_STORE_open_ex(uri.c_str(), libCtx, nullptr, nullptr,
+				   nullptr, nullptr, nullptr, nullptr),
 		OSSL_STORE_close
 	};
 	if (!store) {
@@ -75,6 +78,33 @@ static std::vector<StoreInfo> LoadObjects(const std::string &uri)
 		}
 	}
 	return objects;
+}
+
+/**
+ * The OpenSSL provider uri needs, beyond the default one, or nothing. The
+ * scheme of a URI tells, tpm2-openssl also writes keys, only it can
+ * decode, to PEM files.
+ */
+static std::string RequiredProvider(const std::string &uri)
+{
+	static const std::pair<const char *, const char *> SCHEMES[] = {
+		{ "handle:", "tpm2" },
+		{ "object:", "tpm2" },
+		{ "pkcs11:", "pkcs11" },
+	};
+	for (const auto &scheme : SCHEMES) {
+		if (!uri.compare(0, std::strlen(scheme.first), scheme.first)) {
+			return scheme.second;
+		}
+	}
+	std::ifstream file{ uri };
+	std::string line;
+	while (std::getline(file, line)) {
+		if (!line.compare(0, 32, "-----BEGIN TSS2 PRIVATE KEY-----")) {
+			return "tpm2";
+		}
+	}
+	return {};
 }
 
 static std::string ToHex(const uint8_t *const data, const size_t length)
@@ -280,7 +310,8 @@ TlsSocket::TlsSocket(const struct addrinfo *const host,
 		     const uint32_t connectTmms, const TlsConfig &config,
 		     const AmsNetId &localNetId, const Deadline start)
 	: AmsSocket(host, connectTmms)
-	, m_Ctx(SSL_CTX_new(TLS_client_method()))
+	, m_LibCtx(CreateLibCtx(config))
+	, m_Ctx(SSL_CTX_new_ex(m_LibCtx.get(), nullptr, TLS_client_method()))
 	, m_Established(false)
 {
 	/** connectTmms covers the TCP connect, the handshake and the rest */
@@ -353,12 +384,39 @@ TlsSocket::TlsSocket(const struct addrinfo *const host,
 	ExchangeConnectInfo(config, localNetId, &deadline);
 }
 
+/**
+ * Keys in hardware need an OpenSSL provider, which isn't loaded by default.
+ * Loading it into the default library context would change OpenSSL for
+ * the whole process, so such keys get a library context of their own.
+ * @return nullptr for the default library context
+ */
+OSSL_LIB_CTX *TlsSocket::CreateLibCtx(const TlsConfig &config)
+{
+	const auto provider = RequiredProvider(config.certFile);
+	if (provider.empty()) {
+		return nullptr;
+	}
+
+	std::unique_ptr<OSSL_LIB_CTX, Free> libCtx{ OSSL_LIB_CTX_new() };
+	if (!libCtx || !OSSL_PROVIDER_load(libCtx.get(), "default")) {
+		throw std::runtime_error("creating an OpenSSL library context "
+					 "failed: " +
+					 ErrorString());
+	}
+	if (!OSSL_PROVIDER_load(libCtx.get(), provider.c_str())) {
+		throw std::invalid_argument("'" + config.certFile +
+					    "' needs the OpenSSL provider '" +
+					    provider + "': " + ErrorString());
+	}
+	return libCtx.release();
+}
+
 void TlsSocket::ConfigureCertificate(const TlsConfig &config)
 {
 	/** our certificate comes first, then its chain */
 	std::vector<X509 *> certs;
 	EVP_PKEY *key = nullptr;
-	const auto objects = LoadObjects(config.certFile);
+	const auto objects = LoadObjects(m_LibCtx.get(), config.certFile);
 	for (const auto &info : objects) {
 		switch (OSSL_STORE_INFO_get_type(info.get())) {
 		case OSSL_STORE_INFO_CERT:
