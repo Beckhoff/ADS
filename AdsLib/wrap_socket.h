@@ -68,3 +68,9 @@ typedef int socklen_t;
 #define CONNECTION_ABORTED WSAECONNABORTED
 #define CONNECTION_IN_PROGRESS WSAEWOULDBLOCK
 #endif
+
+/* Writing to a connection the peer already closed must fail with an error,
+ * not kill the process with SIGPIPE. */
+#ifndef MSG_NOSIGNAL
+#define MSG_NOSIGNAL 0
+#endif

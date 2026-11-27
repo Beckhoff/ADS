@@ -348,8 +348,8 @@ size_t Socket::write(const Frame &frame) const
 
 	const int bufferLength = static_cast<int>(frame.size());
 	const char *const buffer = reinterpret_cast<const char *>(frame.data());
-	const int status = sendto(m_Socket, buffer, bufferLength, 0, m_DestAddr,
-				  m_DestAddrLen);
+	const int status = sendto(m_Socket, buffer, bufferLength, MSG_NOSIGNAL,
+				  m_DestAddr, m_DestAddrLen);
 
 	if (SOCKET_ERROR == status) {
 		LOG_ERROR("write frame failed with error: "
