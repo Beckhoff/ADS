@@ -804,6 +804,83 @@ struct TestTcpSocket : test_base<TestTcpSocket> {
 	}
 };
 
+struct TestAmsConnection : test_base<TestAmsConnection> {
+	std::ostream &out;
+
+	TestAmsConnection(std::ostream &outstream)
+		: out(outstream)
+	{
+	}
+
+	using LoopbackPort = TestTcpSocket::LoopbackPort;
+
+	struct LocalRouter : Router {
+		long GetLocalAddress(uint16_t port, AmsAddr *pAddr) override
+		{
+			*pAddr =
+				AmsAddr{ AmsNetId{ 127, 0, 0, 1, 1, 1 }, port };
+			return 0;
+		}
+	};
+
+	struct Testee : AmsConnection {
+		Testee(Router &router, const std::string &address)
+			: AmsConnection(
+				  router,
+				  bhf::ads::GetListOfAddresses(address).get(),
+				  bhf::ads::GatewayConfig{ address })
+		{
+		}
+	};
+
+	static long ReadState(AmsConnection &testee, uint32_t tmms)
+	{
+		static const AmsAddr destination{
+			AmsNetId{ 127, 0, 0, 1, 2, 1 }, 10000
+		};
+		AmsRequest request{ destination, Router::PORT_BASE,
+				    AoEHeader::READ_STATE };
+		return testee.AdsRequest(request, tmms);
+	}
+
+	static std::chrono::milliseconds Since(const Timepoint &start)
+	{
+		return std::chrono::duration_cast<std::chrono::milliseconds>(
+			std::chrono::steady_clock::now() - start);
+	}
+
+	/** A peer that closes the connection will never answer. The request
+	 * waiting for it has to fail right away, not after its timeout. The
+	 * same goes for every request after that.
+	 */
+	void testPeerClosedFailsRequests(const std::string &)
+	{
+		static const uint32_t TIMEOUT_MS = 5000;
+		LoopbackPort server;
+		server.Listen(1);
+		LocalRouter router;
+		Testee testee{ router, server.address };
+
+		std::thread closingPeer([&]() {
+			const SOCKET peer = server.Accept();
+			LoopbackPort::Read(peer, sizeof(AmsTcpHeader) +
+							 sizeof(AoEHeader));
+			closesocket(peer);
+		});
+
+		auto start = std::chrono::steady_clock::now();
+		fructose_assert_eq(GLOBALERR_TCP_SEND,
+				   ReadState(testee, TIMEOUT_MS));
+		fructose_assert(Since(start).count() < TIMEOUT_MS / 2);
+		closingPeer.join();
+
+		start = std::chrono::steady_clock::now();
+		fructose_assert_eq(GLOBALERR_TCP_SEND,
+				   ReadState(testee, TIMEOUT_MS));
+		fructose_assert(Since(start).count() < TIMEOUT_MS / 2);
+	}
+};
+
 int main()
 {
 	std::ostream &errorstream = std::cout;
@@ -822,6 +899,12 @@ int main()
 	amsResponseTest.add_test("testReleaseFreesTheSlot",
 				 &TestAmsResponse::testReleaseFreesTheSlot);
 	failedTests += amsResponseTest.run();
+
+	TestAmsConnection amsConnectionTest(errorstream);
+	amsConnectionTest.add_test(
+		"testPeerClosedFailsRequests",
+		&TestAmsConnection::testPeerClosedFailsRequests);
+	failedTests += amsConnectionTest.run();
 
 	TestFrame frameTest(errorstream);
 	frameTest.add_test("testPopBeyondEnd", &TestFrame::testPopBeyondEnd);
