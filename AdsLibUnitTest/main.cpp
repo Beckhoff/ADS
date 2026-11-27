@@ -12,6 +12,7 @@
 #include "RingBuffer.h"
 #include "SymbolAccess.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cstring>
 #include <functional>
@@ -636,6 +637,35 @@ struct TestTcpSocket : test_base<TestTcpSocket> {
 							std::system_category());
 			}
 		}
+
+		/** take the next connection, to play the peer of a testee */
+		SOCKET Accept() const
+		{
+			const SOCKET peer = accept(sock, nullptr, nullptr);
+			if (INVALID_SOCKET == peer) {
+				throw std::system_error(WSAGetLastError(),
+							std::system_category());
+			}
+			return peer;
+		}
+
+		/** read until we got bytesToRead or the other side closed */
+		static size_t Read(SOCKET peer, size_t bytesToRead)
+		{
+			char buffer[256];
+			size_t total = 0;
+			while (total < bytesToRead) {
+				const auto chunk = static_cast<int>(std::min(
+					sizeof(buffer), bytesToRead - total));
+				const int bytesRead =
+					recv(peer, buffer, chunk, 0);
+				if (bytesRead <= 0) {
+					break;
+				}
+				total += bytesRead;
+			}
+			return total;
+		}
 	};
 
 	/** TcpSocket keeps its descriptor to itself, but we want to know
@@ -712,6 +742,29 @@ struct TestTcpSocket : test_base<TestTcpSocket> {
 					  std::system_error);
 		fructose_assert(std::chrono::steady_clock::now() - start <
 				std::chrono::seconds(5));
+	}
+
+	/** Once the peer closed the connection our writes start to fail. That
+	 * has to be an error we can return, a SIGPIPE would kill the process
+	 * and with it this test.
+	 */
+	void testWriteAfterPeerClosed(const std::string &)
+	{
+		LoopbackPort server;
+		server.Listen(1);
+
+		const Testee testee{ server.address, 1000 };
+		closesocket(server.Accept());
+
+		Frame frame{ 64 };
+		frame.prepend(uint32_t{ 0 });
+		size_t written = frame.size();
+		for (int i = 0; written && (i < 100); ++i) {
+			std::this_thread::sleep_for(
+				std::chrono::milliseconds(10));
+			written = testee.write(frame);
+		}
+		fructose_assert_eq(0U, written);
 	}
 
 	void testConnectTimeout(const std::string &)
@@ -850,6 +903,8 @@ int main()
 	tcpSocketTest.add_test("testConnectTimeoutApi",
 			       &TestTcpSocket::testConnectTimeoutApi);
 #endif
+	tcpSocketTest.add_test("testWriteAfterPeerClosed",
+			       &TestTcpSocket::testWriteAfterPeerClosed);
 	failedTests += tcpSocketTest.run();
 
 	return failedTests;
