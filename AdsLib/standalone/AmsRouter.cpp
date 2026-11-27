@@ -67,19 +67,15 @@ long AmsRouter::AddRoute(AmsNetId ams, const bhf::ads::GatewayConfig &gw)
 		connection_attempts.erase(ams);
 		connection_attempt_events.notify_all();
 
-		auto conn = connections.emplace(std::move(new_connection));
-		if (conn.second) {
-			/** in case no local AmsNetId was set previously, we derive one */
-			if (!localAddr) {
-				localAddr =
-					AmsNetId{ conn.first->get()->ownIp };
-			}
-			conn.first->get()->refCount++;
-			mapping[ams] = conn.first->get();
-			return !conn.first->get()->ownIp;
+		connections.push_back(std::move(new_connection));
+		AmsConnection *const conn = connections.back().get();
+		/** in case no local AmsNetId was set previously, we derive one */
+		if (!localAddr) {
+			localAddr = AmsNetId{ conn->ownIp };
 		}
-
-		return -1;
+		conn->refCount++;
+		mapping[ams] = conn;
+		return !conn->ownIp;
 	} catch (...) {
 		if (!lock.owns_lock()) {
 			lock.lock();
@@ -92,6 +88,8 @@ long AmsRouter::AddRoute(AmsNetId ams, const bhf::ads::GatewayConfig &gw)
 
 void AmsRouter::DelRoute(const AmsNetId &ams)
 {
+	/** declared first, so it is destroyed after we released the mutex */
+	std::unique_ptr<AmsConnection> unused;
 	std::unique_lock<std::recursive_mutex> lock(mutex);
 
 	AwaitConnectionAttempts(ams, lock);
@@ -101,27 +99,31 @@ void AmsRouter::DelRoute(const AmsNetId &ams)
 		AmsConnection *conn = route->second;
 		if (0 == --conn->refCount) {
 			mapping.erase(route);
-			DeleteIfLastConnection(conn);
+			unused = ReleaseIfLastConnection(conn);
 		}
 	}
 }
 
-void AmsRouter::DeleteIfLastConnection(const AmsConnection *const conn)
+std::unique_ptr<AmsConnection>
+AmsRouter::ReleaseIfLastConnection(const AmsConnection *const conn)
 {
+	std::unique_ptr<AmsConnection> released;
 	if (conn) {
 		for (const auto &r : mapping) {
 			if (r.second == conn) {
-				return;
+				return released;
 			}
 		}
 		for (auto it = connections.begin(); it != connections.end();
 		     ++it) {
 			if (conn == it->get()) {
+				released = std::move(*it);
 				connections.erase(it);
-				return;
+				return released;
 			}
 		}
 	}
+	return released;
 }
 
 uint16_t AmsRouter::OpenPort()

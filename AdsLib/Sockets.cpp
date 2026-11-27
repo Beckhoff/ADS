@@ -272,6 +272,11 @@ void Socket::Shutdown()
 	shutdown(m_Socket, SHUT_RDWR);
 }
 
+void Socket::ShutdownWrite()
+{
+	shutdown(m_Socket, SHUT_WR);
+}
+
 size_t Socket::read(uint8_t *buffer, size_t maxBytes, timeval *timeout) const
 {
 	if (!Select(timeout)) {

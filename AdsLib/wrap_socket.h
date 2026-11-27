@@ -64,6 +64,7 @@ inline int SetNonBlocking(SOCKET sock, bool enable)
 #define s_addr S_un.S_addr
 typedef int socklen_t;
 #define SHUT_RDWR SD_BOTH
+#define SHUT_WR SD_SEND
 #define CONNECTION_CLOSED WSAESHUTDOWN
 #define CONNECTION_ABORTED WSAECONNABORTED
 #define CONNECTION_IN_PROGRESS WSAEWOULDBLOCK

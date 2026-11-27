@@ -81,7 +81,24 @@ AmsConnection::AmsConnection(Router &__router,
 
 AmsConnection::~AmsConnection()
 {
-	socket.Shutdown();
+	/**
+	 * Tell the peer we are done and give it a moment to close its side,
+	 * before we return. A TwinCAT router keeps treating this connection as
+	 * alive until its receiver thread has seen our FIN, and during that time
+	 * it rejects a new connection from our address. A process that exits
+	 * right after us and is followed by the next one (think of consecutive
+	 * adstool calls in a script) would otherwise race against that.
+	 */
+	static const auto PEER_CLOSE_TIMEOUT = std::chrono::milliseconds(1000);
+
+	socket.ShutdownWrite();
+	if (receiverExit.get_future().wait_for(PEER_CLOSE_TIMEOUT) !=
+	    std::future_status::ready) {
+		LOG_WARN("Peer didn't close the connection within "
+			 << std::dec << PEER_CLOSE_TIMEOUT.count()
+			 << " ms, closing anyway");
+		socket.Shutdown();
+	}
 	receiver.join();
 }
 
@@ -357,6 +374,7 @@ void AmsConnection::TryRecv()
 		LOG_INFO(e.what());
 	}
 	FailPending();
+	receiverExit.set_value();
 }
 
 /**

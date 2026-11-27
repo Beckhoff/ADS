@@ -38,6 +38,7 @@ struct Socket {
 	size_t read(uint8_t *buffer, size_t maxBytes, timeval *timeout) const;
 	size_t write(const Frame &frame) const;
 	void Shutdown();
+	void ShutdownWrite();
 
 	struct TimeoutEx : std::runtime_error {
 		TimeoutEx(const char *_Message)

@@ -7,7 +7,7 @@
 
 #include "AmsConnection.h"
 #include "GatewayConfig.h"
-#include <unordered_set>
+#include <list>
 
 struct AmsRouter : Router {
 	AmsRouter(AmsNetId netId = AmsNetId{});
@@ -35,13 +35,19 @@ struct AmsRouter : Router {
 	std::recursive_mutex mutex;
 	std::condition_variable_any connection_attempt_events;
 	std::map<AmsNetId, std::tuple<> > connection_attempts;
-	std::unordered_set<std::unique_ptr<AmsConnection> > connections;
+	std::list<std::unique_ptr<AmsConnection> > connections;
 	std::map<AmsNetId, AmsConnection *> mapping;
 
 	void
 	AwaitConnectionAttempts(const AmsNetId &ams,
 				std::unique_lock<std::recursive_mutex> &lock);
-	void DeleteIfLastConnection(const AmsConnection *conn);
+	/**
+	 * Take a connection no route uses anymore out of connections. The
+	 * caller destroys it, after it released the mutex, because closing a
+	 * connection waits for the peer.
+	 */
+	std::unique_ptr<AmsConnection>
+	ReleaseIfLastConnection(const AmsConnection *conn);
 
 	std::array<AmsPort, NUM_PORTS_MAX> ports;
 };

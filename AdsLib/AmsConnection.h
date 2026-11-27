@@ -13,6 +13,7 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <future>
 #include <thread>
 
 using Timepoint = std::chrono::steady_clock::time_point;
@@ -92,6 +93,8 @@ struct AmsConnection {
 	Router &router;
 	TcpSocket socket;
 	std::thread receiver;
+	// fulfilled when the receiver thread is done, see ~AmsConnection()
+	std::promise<void> receiverExit;
 	// true once nothing can be received anymore, e.g. the peer closed
 	std::atomic<bool> closed;
 	std::atomic<size_t> refCount;
