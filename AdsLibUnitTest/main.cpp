@@ -13,6 +13,7 @@
 #include "SymbolAccess.h"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstring>
 #include <functional>
@@ -879,6 +880,60 @@ struct TestAmsConnection : test_base<TestAmsConnection> {
 				   ReadState(testee, TIMEOUT_MS));
 		fructose_assert(Since(start).count() < TIMEOUT_MS / 2);
 	}
+
+	/** When we close a connection, we wait until the peer has seen that
+	 * and closed its side, too.
+	 */
+	void testCloseWaitsForPeer(const std::string &)
+	{
+		LoopbackPort server;
+		server.Listen(1);
+		LocalRouter router;
+		std::atomic<bool> peerAccepted{ false };
+		std::atomic<bool> peerClosed{ false };
+		std::thread slowPeer;
+		{
+			Testee testee{ router, server.address };
+			slowPeer = std::thread([&]() {
+				const SOCKET peer = server.Accept();
+				peerAccepted = true;
+				/** returns as soon as testee is done sending */
+				LoopbackPort::Read(peer, 1);
+				std::this_thread::sleep_for(
+					std::chrono::milliseconds(20));
+				peerClosed = true;
+				closesocket(peer);
+			});
+			/** starting the peer must not count against the time
+			 * testee waits for it
+			 */
+			while (!peerAccepted) {
+				std::this_thread::sleep_for(
+					std::chrono::milliseconds(1));
+			}
+		}
+		fructose_assert(peerClosed);
+		slowPeer.join();
+	}
+
+	/** A peer that keeps its side open must not hold us up for long. */
+	void testCloseGivesUpOnSilentPeer(const std::string &)
+	{
+		LoopbackPort server;
+		server.Listen(1);
+		LocalRouter router;
+		SOCKET silentPeer;
+		Timepoint start;
+		{
+			Testee testee{ router, server.address };
+			silentPeer = server.Accept();
+			start = std::chrono::steady_clock::now();
+		}
+		const auto waited = Since(start).count();
+		fructose_assert(waited >= 500);
+		fructose_assert(waited < 5000);
+		closesocket(silentPeer);
+	}
 };
 
 int main()
@@ -904,6 +959,11 @@ int main()
 	amsConnectionTest.add_test(
 		"testPeerClosedFailsRequests",
 		&TestAmsConnection::testPeerClosedFailsRequests);
+	amsConnectionTest.add_test("testCloseWaitsForPeer",
+				   &TestAmsConnection::testCloseWaitsForPeer);
+	amsConnectionTest.add_test(
+		"testCloseGivesUpOnSilentPeer",
+		&TestAmsConnection::testCloseGivesUpOnSilentPeer);
 	failedTests += amsConnectionTest.run();
 
 	TestFrame frameTest(errorstream);
