@@ -71,6 +71,7 @@ AmsConnection::AmsConnection(Router &__router,
 			     const bhf::ads::GatewayConfig &gw)
 	: router(__router)
 	, socket(destination, gw.connectTmms)
+	, closed(false)
 	, refCount(0)
 	, invokeId(0)
 	, ownIp(socket.Connect())
@@ -135,6 +136,18 @@ AmsResponse *AmsConnection::Write(AmsRequest &request, const AmsAddr srcAddr)
 	}
 
 	response->invokeId.store(aoeHeader.invokeId());
+	if (closed) {
+		/**
+		 * Nobody will receive a response anymore. FailPending() either
+		 * took our invokeId already and notifies us, or it ran before
+		 * we published it and we have to give up ourselves.
+		 */
+		if (response->invokeId.exchange(0)) {
+			response->Release();
+			return nullptr;
+		}
+		return response;
+	}
 	if (request.frame.size() != socket.write(request.frame)) {
 		response->Release();
 		return nullptr;
@@ -157,7 +170,7 @@ long AmsConnection::AdsRequest(AmsRequest &request, const uint32_t timeout)
 		response->Release();
 		return errorCode;
 	}
-	return -1;
+	return closed ? GLOBALERR_TCP_SEND : -1;
 }
 
 uint32_t AmsConnection::GetInvokeId()
@@ -342,6 +355,21 @@ void AmsConnection::TryRecv()
 		Recv();
 	} catch (const std::runtime_error &e) {
 		LOG_INFO(e.what());
+	}
+	FailPending();
+}
+
+/**
+ * The receiver is gone, so no pending request will ever get its response.
+ * Fail them now instead of letting each one run into its timeout.
+ */
+void AmsConnection::FailPending()
+{
+	closed = true;
+	for (auto &response : queue) {
+		if (response.invokeId.exchange(0)) {
+			response.Notify(GLOBALERR_TCP_SEND);
+		}
 	}
 }
 

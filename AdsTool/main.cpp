@@ -783,8 +783,10 @@ int RunState(const AmsNetId netid, const uint16_t port,
 				static_cast<ADSSTATE>(*stateList.begin()),
 				oldState.device);
 		} catch (const AdsException &ex) {
-			// ignore AdsError 1861 after RUN/CONFIG mode change
-			if (ex.errorCode != 1861) {
+			// After a RUN/CONFIG mode change the target might not
+			// answer (AdsError 1861) or close our connection (26),
+			// ignore both
+			if ((ex.errorCode != 1861) && (ex.errorCode != 26)) {
 				throw;
 			}
 		}

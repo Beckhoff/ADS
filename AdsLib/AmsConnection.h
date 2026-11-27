@@ -92,6 +92,8 @@ struct AmsConnection {
 	Router &router;
 	TcpSocket socket;
 	std::thread receiver;
+	// true once nothing can be received anymore, e.g. the peer closed
+	std::atomic<bool> closed;
 	std::atomic<size_t> refCount;
 	std::atomic<uint32_t> invokeId;
 	std::array<AmsResponse, Router::NUM_PORTS_MAX> queue;
@@ -112,6 +114,7 @@ struct AmsConnection {
 	AmsResponse *Write(AmsRequest &request, const AmsAddr srcAddr);
 	void Recv();
 	void TryRecv();
+	void FailPending();
 	uint32_t GetInvokeId();
 	AmsResponse *Reserve(AmsRequest *request, uint16_t port);
 	AmsResponse *GetPending(uint32_t id, uint16_t port);
