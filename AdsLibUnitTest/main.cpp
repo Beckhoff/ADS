@@ -1772,15 +1772,33 @@ struct TestTls : test_base<TestTls> {
 		TestCertificate client{ "client" };
 		/** room for all connections below, nobody accepts them */
 		TestTcpSocket::LoopbackPort silent;
-		silent.Listen(4);
+		silent.Listen(8);
 
-		/** no provider loaded, which handles "pkcs11:" URIs */
+		/**
+		 * Keys in hardware need a provider, which is loaded for them.
+		 * Missing or not, the token, the TPM handle and the fake TSS2 key
+		 * don't exist.
+		 */
 		auto tls = SelfSigned(client, client.fingerprint);
-		tls.certFile = "pkcs11:token=AdsLibUnitTest;object=missing";
-		fructose_assert_eq(ADSERR_CLIENT_INVALIDPARM,
-				   bhf::ads::AddLocalRoute(
-					   NetId(243),
-					   Gateway(silent.address, tls, 200)));
+		const std::string tss2{ "AdsLibUnitTest-tss2.pem" };
+		{
+			std::ofstream out{ tss2 };
+			out << "-----BEGIN TSS2 PRIVATE KEY-----\n"
+			    << "MAA=\n"
+			    << "-----END TSS2 PRIVATE KEY-----\n";
+		}
+		for (const auto &uri :
+		     { std::string{
+			       "pkcs11:token=AdsLibUnitTest;object=missing" },
+		       std::string{ "handle:0x81000001" }, tss2 }) {
+			tls.certFile = uri;
+			fructose_assert_eq(
+				ADSERR_CLIENT_INVALIDPARM,
+				bhf::ads::AddLocalRoute(NetId(243),
+							Gateway(silent.address,
+								tls, 200)));
+		}
+		std::remove(tss2.c_str());
 
 		/** a certificate without its key */
 		tls.certFile = "AdsLibUnitTest-nokey.pem";
