@@ -67,10 +67,15 @@ certificate of --tls-gw. As the CA identifies the target and authorizes us,
 --tls-cert=<file>
 """""""""""""""""
 Your certificate and its private key as PEM, both in one file.
-Instead of a file, it takes an OpenSSL store URI for any provider configured
-in openssl.cnf, e.g. `pkcs11:token=...` for a YubiKey or another token with
-pkcs11-provider. adstool doesn't prompt for a PIN, it has to come from the URI
-or the provider configuration.
+Instead of a file, it takes an OpenSSL store URI, e.g. `pkcs11:token=...` for a
+YubiKey or another token. The key can stay in hardware, adstool loads the
+OpenSSL provider it needs, which only has to be installed:
+
+- `pkcs11:...` uses pkcs11-provider
+- `handle:...`, `object:...` and PEM files with a "TSS2 PRIVATE KEY" use
+  tpm2-openssl
+
+adstool doesn't prompt for a PIN, it has to come from the URI.
 
 --tls-credentials=<file>
 """"""""""""""""""""""""
@@ -138,6 +143,14 @@ enough:
 	any protection. Before you trust it, verify it through a trusted channel,
 	e.g. on the target itself.
 
+To keep the private key in a TPM, create it with tpm2-openssl. The key never
+leaves the TPM, adstool.pem only contains a "TSS2 PRIVATE KEY", which only that
+TPM can use. Otherwise, nothing changes:
+
+.. code-block:: shell
+
+	$ openssl req -provider tpm2 -provider default -x509 -newkey rsa:2048 -nodes -days 3650 -subj "/CN=$(hostname)" -keyout adstool.pem -out adstool.pem
+
 Targets set up for certificates of a shared CA need neither a fingerprint nor
 credentials:
 
@@ -153,6 +166,14 @@ the CA sign the request and put the certificate and the key into one file:
 	$ openssl req -new -newkey rsa:2048 -nodes -subj "/CN=$(hostname)" -keyout key.pem -out adstool.csr
 	$ openssl x509 -req -in adstool.csr -CA ca.pem -CAkey ca.key -days 3650 -out cert.pem
 	$ cat cert.pem key.pem > adstool.pem
+
+The CA only needs the request, so the key can stay in a TPM for this, too.
+Create the key and the request with tpm2-openssl, the CA signs it like any
+other:
+
+.. code-block:: shell
+
+	$ openssl req -provider tpm2 -provider default -new -newkey rsa:2048 -subj "/CN=$(hostname)" -keyout key.pem -out adstool.csr
 
 COMMANDS
 ===========
@@ -369,6 +390,22 @@ From now on, the certificate is enough:
 .. code-block:: shell
 
 	$ adstool 192.168.0.231.1.1 --tls-gw=192.168.0.231 --tls-cert=adstool.pem --tls-fingerprint=a4cf53b85f33d921fea9d1011a3bcc36e61f07a037affe01176e743a2fa064aa state
+	5
+
+addroute with TLS and TPM
+"""""""""""""""""""""""""
+With tpm2-openssl, the private key can stay in the TPM. adstool.pem then only
+contains a "TSS2 PRIVATE KEY", which is useless without that TPM. Create the
+certificate with the tpm2 provider, everything else works like in "addroute
+with TLS". Members of the group tss can use the TPM, so join it and log in
+again:
+
+.. code-block:: shell
+
+	$ sudo apt-get install tpm2-openssl
+	$ sudo usermod --append --groups tss "${USER}"
+	$ openssl req -provider tpm2 -provider default -x509 -newkey rsa:2048 -nodes -days 3650 -subj "/CN=$(hostname)" -keyout adstool.pem -out adstool.pem
+	$ adstool 192.168.0.231.1.1 --tls-gw=192.168.0.231 --tls-cert=adstool.pem --tls-fingerprint=a4cf53b85f33d921fea9d1011a3bcc36e61f07a037affe01176e743a2fa064aa --tls-credentials="${credentials}" state
 	5
 
 TLS with a CA signed certificate

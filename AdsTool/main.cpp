@@ -61,7 +61,8 @@ OPTIONS:
 		4 silent  | Stay silent, don't log anything
 	--retry=<retries> Number of attemps to retry the entire command.
 	--tls-ca=<file> Use certificates signed by a shared CA, instead of self-signed ones. <file> contains that CA (PEM).
-	--tls-cert=<file> Your certificate and its private key (PEM), or an OpenSSL store URI (needs --tls-gw)
+	--tls-cert=<file> Your certificate and its private key (PEM), or an OpenSSL store URI, like "pkcs11:..." for a
+		YubiKey. Keys in a TPM or on a token work, if tpm2-openssl or pkcs11-provider is installed (needs --tls-gw)
 	--tls-credentials=<file> Let --tls-gw add a route for --tls-cert, authorized by the credentials of a user on it.
 		<file> contains lines "username=<user>" and "password=<password>", like for mount.cifs.
 		Later connections with the certificate don't need them anymore.
