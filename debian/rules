@@ -3,6 +3,10 @@
 %:
 	dh $@
 
+# Fail, rather than build adstool without Secure ADS. dh builds through our
+# Makefile, which passes these to meson.
+export MESON_OPTIONS = -Dtls=enabled
+
 override_dh_auto_install:
 	# TODO: fix upstream git-restore-mtime for directories[1].
 	# What we do is setting the timestamp for all directories to the latest
