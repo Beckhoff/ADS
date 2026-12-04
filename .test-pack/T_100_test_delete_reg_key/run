@@ -16,7 +16,12 @@ bhfci-ads set-config "${test_device}"
 
 # The test runner is always Linux but it could run on amd64 or arm64.
 "${BHF_CI_TEST_DIR}/bin/AdsTest-$(uname --machine)" \
-	${BHF_CI_TARGET_AMS_NET_ID} --localams="${BHF_CI_LOCALAMS}" --log-level=2 --gw="${test_device}" \
+	"${BHF_CI_TARGET_AMS_NET_ID}" \
+	--localams="${BHF_CI_LOCALAMS}" \
+	--log-level=2 \
+	--tls-cert="${BHF_CI_TLS_CERT}" \
+	--tls-fingerprint="${BHF_CI_TLS_FINGERPRINT}" \
+	--tls-gw="${test_device}" \
 	registry testdeletekey
 
 printf '"test delete reg key" was successful\n'
