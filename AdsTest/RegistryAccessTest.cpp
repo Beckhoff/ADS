@@ -17,10 +17,10 @@ namespace bhf
 {
 namespace adstest
 {
-int testDeleteRegistryKey(const std::string &ipV4, AmsNetId netId,
+int testDeleteRegistryKey(const bhf::ads::GatewayConfig &gw, AmsNetId netId,
 			  uint16_t port)
 {
-	bhf::ads::RegistryAccess regAccess(ipV4, netId, port);
+	bhf::ads::RegistryAccess regAccess(gw, netId, port);
 
 	constexpr auto SYSTEMSERVICE_REGISTRY_INVALIDKEY = 1;
 

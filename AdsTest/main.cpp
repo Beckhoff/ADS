@@ -5,6 +5,7 @@
  */
 
 #include "AdsLib.h"
+#include "GatewayConfig.h"
 #include "Log.h"
 #include "RegistryAccessTest.h"
 #include "bhf/ParameterList.h"
@@ -33,6 +34,10 @@ OPTIONS:
 		2 warn    | Don't show informational messages, just warnings and errors
 		3 error   | Don't care about warnigs, show errors only
 		4 silent  | Stay silent, don't log anything
+	--tls-cert=<file> Your certificate and its private key (PEM), or an OpenSSL store URI (needs --tls-gw)
+	--tls-fingerprint=<sha256> of the certificate of --tls-gw
+	--tls-gw=<hostname> or IP address of your AmsNetId target, like --gw, but with Secure ADS and self-signed
+		certificates. Needs --tls-cert and --tls-fingerprint, see adstool(1).
 
 COMMANDS:
 	registry testdeletekey <key>
@@ -44,12 +49,13 @@ COMMANDS:
 	exit(errorMessage.empty() ? 0 : 1);
 }
 
-typedef int (*CommandFunc)(const AmsNetId, const uint16_t, const std::string &,
-			   bhf::Commandline &);
+typedef int (*CommandFunc)(const AmsNetId, const uint16_t,
+			   const bhf::ads::GatewayConfig &, bhf::Commandline &);
 using CommandMap = std::map<const std::string, CommandFunc>;
 
 static int RunRegistry(const AmsNetId netid, const uint16_t port,
-		       const std::string &gw, bhf::Commandline &args)
+		       const bhf::ads::GatewayConfig &gw,
+		       bhf::Commandline &args)
 {
 	const auto command =
 		args.Pop<std::string>("registry command is missing");
@@ -61,6 +67,34 @@ static int RunRegistry(const AmsNetId netid, const uint16_t port,
 	LOG_ERROR(__FUNCTION__ << "(): Unknown registry command '" << command
 			       << "'\n");
 	return -1;
+}
+
+/**
+ * --gw selects plain ADS, --tls-gw Secure ADS with self-signed certificates,
+ * like adstool does. AdsLib checks, whether the --tls-* options are complete.
+ */
+static bhf::ads::GatewayConfig ParseGateway(const bhf::ParameterList &global)
+{
+	const auto plain = global.Get<std::string>("--gw");
+	const auto secure = global.Get<std::string>("--tls-gw");
+	const auto certFile = global.Get<std::string>("--tls-cert");
+	const auto fingerprint = global.Get<std::string>("--tls-fingerprint");
+
+	if (!plain.empty() && !secure.empty()) {
+		usage("Use either --gw or --tls-gw\n");
+	}
+	/** never fall back to plain ADS, if Secure ADS was asked for */
+	if (secure.empty() && (!certFile.empty() || !fingerprint.empty())) {
+		usage("--tls-* options need --tls-gw\n");
+	}
+	if (secure.empty()) {
+		return bhf::ads::GatewayConfig{ plain };
+	}
+	auto gw = bhf::ads::GatewayConfig{ secure };
+	gw.tls.mode = bhf::ads::TlsConfig::Mode::SELF_SIGNED;
+	gw.tls.certFile = certFile;
+	gw.tls.fingerprint = fingerprint;
+	return gw;
 }
 
 int ParseCommand(int argc, const char *argv[])
@@ -81,11 +115,11 @@ int ParseCommand(int argc, const char *argv[])
 	LOG_VERBOSE("NetId>" << netId << "< port>" << port << "<\n");
 
 	bhf::ParameterList global = {
-		{ "--gw" },
-		{ "--localams" },
-		{ "--log-level" },
+		{ "--gw" },	  { "--localams" },	   { "--log-level" },
+		{ "--tls-cert" }, { "--tls-fingerprint" }, { "--tls-gw" },
 	};
 	args.Parse(global);
+	const auto gw = ParseGateway(global);
 
 	const auto localNetId = global.Get<std::string>("--localams");
 	if (!localNetId.empty()) {
@@ -103,8 +137,7 @@ int ParseCommand(int argc, const char *argv[])
 	};
 	const auto it = commands.find(cmd);
 	if (it != commands.end()) {
-		return it->second(make_AmsNetId(netId), port,
-				  global.Get<std::string>("--gw"), args);
+		return it->second(make_AmsNetId(netId), port, gw, args);
 	}
 	usage(std::string{ "Unknown command >" } + cmd + "<\n");
 

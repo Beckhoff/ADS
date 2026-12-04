@@ -6,13 +6,13 @@
 #pragma once
 
 #include "AdsLib.h"
-#include <string>
+#include "GatewayConfig.h"
 
 namespace bhf
 {
 namespace adstest
 {
-int testDeleteRegistryKey(const std::string &ipV4, AmsNetId netId,
+int testDeleteRegistryKey(const bhf::ads::GatewayConfig &gw, AmsNetId netId,
 			  uint16_t port);
 }
 }
