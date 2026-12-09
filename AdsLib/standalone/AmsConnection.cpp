@@ -114,6 +114,7 @@ AmsConnection::~AmsConnection()
 	 */
 	static const auto PEER_CLOSE_TIMEOUT = std::chrono::milliseconds(1000);
 
+	closing = true;
 	socket->ShutdownWrite();
 	if (receiverExit.get_future().wait_for(PEER_CLOSE_TIMEOUT) !=
 	    std::future_status::ready) {
@@ -395,7 +396,10 @@ void AmsConnection::TryRecv()
 	try {
 		Recv();
 	} catch (const std::runtime_error &e) {
-		LOG_INFO(e.what());
+		/* a shutdown initiated by our destructor is expected */
+		if (!closing) {
+			LOG_INFO(e.what());
+		}
 	}
 	FailPending();
 	receiverExit.set_value();
