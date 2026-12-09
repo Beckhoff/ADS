@@ -93,6 +93,7 @@ struct AmsConnection {
 	std::thread receiver;
 	std::atomic<size_t> refCount;
 	std::atomic<uint32_t> invokeId;
+	std::atomic<bool> closing{ false };
 	std::array<AmsResponse, Router::NUM_PORTS_MAX> queue;
 
 	template <class T>

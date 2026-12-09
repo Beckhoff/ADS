@@ -79,6 +79,7 @@ AmsConnection::AmsConnection(Router &__router,
 
 AmsConnection::~AmsConnection()
 {
+	closing = true;
 	socket.Shutdown();
 	receiver.join();
 }
@@ -334,7 +335,10 @@ void AmsConnection::TryRecv()
 	try {
 		Recv();
 	} catch (const std::runtime_error &e) {
-		LOG_INFO(e.what());
+		/* a shutdown initiated by our destructor is expected */
+		if (!closing) {
+			LOG_WARN(e.what());
+		}
 	}
 }
 
