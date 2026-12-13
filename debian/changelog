@@ -1,3 +1,29 @@
+adstool (113.0.38-1) trixie; urgency=medium
+
+  * debian: build adstool with Secure ADS
+  * AdsTool: document keys in a TPM or on a token
+  * AdsTool: add --tls-ca
+  * AdsTool: add --tls-gw
+  * AdsTool: list one global option per line
+  * AdsLib: load the OpenSSL provider keys in hardware need
+  * AdsLib: add AdsAddRouteSharedCa()
+  * AdsLib: add AdsAddRouteSelfSigned()
+  * AdsLib: implement Secure ADS with OpenSSL
+  * AdsLib: add TlsConfig to GatewayConfig
+  * AdsLib: move the AMS/TCP framing into AmsSocket
+  * AdsTool: add the fingerprint command
+  * AdsLib: add GetRemoteFingerprint()
+  * AmsConnection: wait for the peer's close before closing the socket
+  * AmsConnection: fail requests at once when the peer closed
+  * Sockets: fail writes to a closed connection without SIGPIPE
+  * AdsTool: add --connect-timeout
+  * AdsLib: add AdsAddRouteEx()
+  * AdsLib: add a connect timeout to GatewayConfig
+  * AdsTool: pass the gateway as GatewayConfig
+  * AdsLib: pass the gateway as GatewayConfig
+
+ -- Patrick Bruenn <p.bruenn@beckhoff.com>  Sun, 13 Dec 2026 07:47:48 +0000
+
 adstool (113.0.37-1) trixie; urgency=medium
 
   * RegistryAccess: don't index an empty version line

@@ -1,6 +1,6 @@
-fefbabe390acca445362f25ab51cdb1c05ede80c011c8964b3e85379cb5f2efc  debian-release/adstool-dbgsym_113.0.37-1_amd64.deb
-c05ab762723f73bfd7308f9a4ce7145f6c762f535b1bd5363696f7bee61da5ea  debian-release/adstool-dbgsym_113.0.37-1_arm64.deb
-a90aad0ed2ebfcc7daa2cfb79fcdb76939c82d0ea1f31c96f694c16d2d3ab40c  debian-release/adstool_113.0.37-1_amd64.deb
-e7e7d22660cf663fa208b1404098a381b1e917216cfddbc207119d7f9e6196f3  debian-release/adstool_113.0.37-1_arm64.deb
-6cb9b9a74d65307b7b2aa234dd732b84dfe869a262ebc867427e8e64231c4875  debian-release/libads-dev_113.0.37-1_amd64.deb
-2c4cd7d0c675f130814615a98bc7564d52682e80dac81746d5918213ca813459  debian-release/libads-dev_113.0.37-1_arm64.deb
+7f21893bb64f28bc884077e8a39578bcbc33f97cc5a27f22e2eb9a6802fb6ccf  debian-release/adstool-dbgsym_113.0.38-1_amd64.deb
+51c0720e00f3e997d9b7b9b9449713542474627c2c538433ec1a014547a0802e  debian-release/adstool-dbgsym_113.0.38-1_arm64.deb
+fec8ba4f534ad333799039bbdf953e3fc90f01516b1256d6b2537ca849c91f91  debian-release/adstool_113.0.38-1_amd64.deb
+c3cbe102a357f86dcdaf2f84ac578fee62405a33af555dd78473a0568d8f93b8  debian-release/adstool_113.0.38-1_arm64.deb
+00cdf46c7112e953e09083c13ad445df3246c420b47cfa6624b2f296a01415e0  debian-release/libads-dev_113.0.38-1_amd64.deb
+ae3ec0f4d9d9581e7241f640f702ba8ced860a70ff001387b9d697d3922c6cd2  debian-release/libads-dev_113.0.38-1_arm64.deb
