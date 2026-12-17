@@ -17,6 +17,14 @@ bool operator<(const AmsAddr &lhs, const AmsAddr &rhs);
 std::ostream &operator<<(std::ostream &os, const AmsNetId &netId);
 AmsNetId make_AmsNetId(const std::string &addr);
 
+/**
+ * TwinCAT reports the NetId of a device, which belongs to the system it runs
+ * on, relative to that system: the first four bytes are zero, e.g. 0.0.0.0.3.1.
+ * Take them from systemNetId then, like TwinCAT's AmsNetId::GetAbsolute()
+ * does. Any other NetId, including 0.0.0.0.0.0, stays as it is.
+ */
+void makeAbsolute(AmsNetId &netId, const AmsNetId &systemNetId);
+
 namespace bhf
 {
 namespace ads

@@ -136,6 +136,7 @@ long ECatAccess::ListECatMasters(std::ostream &os) const
 			return status;
 		}
 
+		makeAbsolute(netId, device.m_Addr.netId);
 		const auto slaveCount = CountECatSlaves(netId);
 		os << deviceIds[i] << " | " << devType << " | " << deviceName
 		   << " | " << netId << " | " << slaveCount << '\n';

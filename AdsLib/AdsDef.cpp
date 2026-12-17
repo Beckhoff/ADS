@@ -52,3 +52,11 @@ AmsNetId make_AmsNetId(const std::string &addr)
 	}
 	return id;
 }
+
+void makeAbsolute(AmsNetId &netId, const AmsNetId &systemNetId)
+{
+	if (!netId.b[0] && !netId.b[1] && !netId.b[2] && !netId.b[3] &&
+	    netId.b[4] && netId.b[5]) {
+		memcpy(netId.b, systemNetId.b, 4);
+	}
+}
