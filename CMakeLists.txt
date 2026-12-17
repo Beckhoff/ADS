@@ -73,7 +73,7 @@ endif ()
 message(STATUS "Available Targets: ${LIST_TARGETS_TO_INSTALL}")
 install(
         TARGETS ${LIST_TARGETS_TO_INSTALL}
-        EXPORT AdsConfig
+        EXPORT AdsTargets
         LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
         ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
         RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
@@ -81,19 +81,34 @@ install(
         FILE_SET HEADERS DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/ads
 )
 
-install(EXPORT AdsConfig
+install(EXPORT AdsTargets
         NAMESPACE Ads::
         DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/Ads
 )
 
+# The exported targets link Threads::Threads and TcAdsDll::TcAdsDll, which
+# AdsConfig.cmake has to find again for the consuming project.
+if (TARGET TcAdsLib)
+    set(ADS_WITH_TCADSDLL ON)
+else ()
+    set(ADS_WITH_TCADSDLL OFF)
+endif ()
 include(CMakePackageConfigHelpers)
+configure_package_config_file(
+        "${CMAKE_CURRENT_SOURCE_DIR}/cmake/Config.cmake.in"
+        "${CMAKE_CURRENT_BINARY_DIR}/AdsConfig.cmake"
+        INSTALL_DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/Ads
+)
 write_basic_package_version_file(
         "${CMAKE_CURRENT_BINARY_DIR}/AdsConfigVersion.cmake"
         VERSION ${PROJECT_VERSION}
         COMPATIBILITY AnyNewerVersion
 )
 
-install(FILES "${CMAKE_CURRENT_BINARY_DIR}/AdsConfigVersion.cmake"
+install(FILES
+        "${CMAKE_CURRENT_BINARY_DIR}/AdsConfig.cmake"
+        "${CMAKE_CURRENT_BINARY_DIR}/AdsConfigVersion.cmake"
+        "${CMAKE_CURRENT_SOURCE_DIR}/cmake/FindTcAdsDll.cmake"
         DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/Ads
 )
 
