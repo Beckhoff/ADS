@@ -42,9 +42,8 @@ struct Notification {
 
 	uint32_t Size() const
 	{
-		auto header = reinterpret_cast<const AdsNotificationHeader *>(
-			buffer.data());
-		return header->cbSampleSize;
+		return static_cast<uint32_t>(buffer.size() -
+					     sizeof(AdsNotificationHeader));
 	}
 
 	void hNotify(uint32_t value)
