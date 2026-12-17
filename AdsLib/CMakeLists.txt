@@ -107,6 +107,12 @@ target_link_libraries(AdsLib
         Threads::Threads
 )
 
+if (ADS_TLS)
+    target_sources(AdsLib PRIVATE standalone/TlsSocket.cpp)
+    target_compile_definitions(AdsLib PRIVATE BHF_ADS_TLS)
+    target_link_libraries(AdsLib PRIVATE OpenSSL::SSL)
+endif ()
+
 if (CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
     target_link_libraries(AdsLib
             PUBLIC

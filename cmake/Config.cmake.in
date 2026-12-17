@@ -2,6 +2,9 @@
 
 include(CMakeFindDependencyMacro)
 find_dependency(Threads)
+if (@ADS_TLS@)
+    find_dependency(OpenSSL 3.0)
+endif ()
 if (@ADS_WITH_TCADSDLL@)
     list(PREPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_LIST_DIR}")
     find_dependency(TcAdsDll)

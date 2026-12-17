@@ -134,5 +134,9 @@ cmake -DTcAdsDll_ROOT="$env:TWINCAT_ADS_API_ROOT" ..
 cmake --build . --config Release --parallel
 ```
 
+Like meson, CMake builds Secure ADS (ADS over TLS) into the standalone
+AdsLib, if it finds OpenSSL 3. Set `-DWITH_TLS=ON` to fail without it or
+`-DWITH_TLS=OFF` to build without it.
+
 ---
 ADS/AMS Specification: https://infosys.beckhoff.com/content/1033/tc3_ads_intro/index.html
