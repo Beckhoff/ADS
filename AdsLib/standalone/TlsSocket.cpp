@@ -155,7 +155,7 @@ std::vector<uint8_t> TlsConnectInfo::Encode() const
 	}
 	/** 16 reserved bytes, then the hostname */
 	memcpy(&data[SIZE - HOSTNAME_SIZE], name.data(),
-	       std::min(name.size(), HOSTNAME_SIZE));
+	       std::min<size_t>(name.size(), size_t{ HOSTNAME_SIZE }));
 	if (nameRest) {
 		data.insert(data.end(), name.begin() + HOSTNAME_SIZE,
 			    name.end());
