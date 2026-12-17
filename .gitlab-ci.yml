@@ -118,11 +118,11 @@ build-cmake:
     - amd64
     - docker-v2
   before_script:
-    - apt-get update && apt-get --assume-yes install cmake
+    - apt-get update && apt-get --assume-yes install cmake libssl-dev
   script:
-    - cmake -S . -B build
+    - cmake -S . -B build -DWITH_TLS=ON
     - cmake --build build
-    - cmake -S . -B build-shared -DBUILD_SHARED_LIBS=ON
+    - cmake -S . -B build-shared -DBUILD_SHARED_LIBS=ON -DWITH_TLS=ON
     - cmake --build build-shared
   artifacts:
     when: always

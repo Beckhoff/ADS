@@ -20,13 +20,13 @@ jobs:
   build-ubuntu-cmake:
     runs-on: ubuntu-latest
     steps:
-      - name: install ninja-build
-        run: sudo apt update -y && sudo apt install -y ninja-build
+      - name: install ninja-build and OpenSSL
+        run: sudo apt update -y && sudo apt install -y libssl-dev ninja-build
       - uses: actions/checkout@v2
       - name: compile library
-        run: cmake -S . -B build && cmake --build build
+        run: cmake -S . -B build -DWITH_TLS=ON && cmake --build build
       - name: compile shared library
-        run: cmake -S . -B build-shared -DBUILD_SHARED_LIBS=ON && cmake --build build-shared
+        run: cmake -S . -B build-shared -DBUILD_SHARED_LIBS=ON -DWITH_TLS=ON && cmake --build build-shared
       - uses: actions/upload-artifact@v4
         with:
           name: ubuntu-cmake
