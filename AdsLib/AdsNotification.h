@@ -40,6 +40,13 @@ struct Notification {
 		callback(&connection.second, header, hUser);
 	}
 
+	void SampleSize(uint32_t value)
+	{
+		auto header = reinterpret_cast<AdsNotificationHeader *>(
+			buffer.data());
+		header->cbSampleSize = value;
+	}
+
 	uint32_t Size() const
 	{
 		return static_cast<uint32_t>(buffer.size() -

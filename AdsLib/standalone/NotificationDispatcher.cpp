@@ -153,12 +153,12 @@ void NotificationDispatcher::Run()
 				}
 				const auto notification = Find(sample.hNotify);
 				if (notification) {
-					if (sample.size !=
+					if (sample.size >
 					    notification->Size()) {
 						LOG_WARN(
 							"Notification sample size: "
 							<< sample.size
-							<< " doesn't match: "
+							<< " exceeds: "
 							<< notification->Size());
 						goto cleanup;
 					}
@@ -168,6 +168,7 @@ void NotificationDispatcher::Run()
 					 * and we can carry on with the next
 					 * sample.
 					 */
+					notification->SampleSize(sample.size);
 					try {
 						notification->Notify(
 							stamp.timestamp, ring);

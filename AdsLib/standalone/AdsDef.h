@@ -384,7 +384,10 @@ enum ADSSTATE : uint16_t {
  * close connections when they are no longer required.
  */
 struct AdsNotificationAttrib {
-	/** Length of the data that is to be passed to the callback function. */
+	/**
+	 * Maximum length of the data passed to the callback function.
+	 * The actual length is given by AdsNotificationHeader::cbSampleSize.
+	 */
 	uint32_t cbLength;
 
 	/**
