@@ -12,6 +12,7 @@ struct ECatAccess {
 	long ListECatMasters(std::ostream &os) const;
 
     private:
+	const GatewayConfig gw;
 	AdsDevice device;
 	uint32_t CountECatSlaves(const AmsNetId &ecatMaster) const;
 };

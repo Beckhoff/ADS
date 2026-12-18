@@ -1,5 +1,4 @@
 #include "ECatAccess.h"
-#include "AdsLib.h"
 #include "Log.h"
 #include <iostream>
 #include <limits>
@@ -41,7 +40,8 @@ struct ETYPE_EC_ULONG_CMD {
 
 ECatAccess::ECatAccess(const GatewayConfig &gw, const AmsNetId netid,
 		       const uint16_t port)
-	: device(gw, netid, port ? port : uint16_t(AMSPORT_R0_IO))
+	: gw(gw)
+	, device(gw, netid, port ? port : uint16_t(AMSPORT_R0_IO))
 {
 }
 
@@ -156,13 +156,13 @@ uint32_t ECatAccess::CountECatSlaves(const AmsNetId &ecatMaster) const
 	cmd.head.length = sizeof(uint32_t);
 	cmd.head.irq = 0;
 
-	// We have to talk to a different AdsDevice, the EtherCAT master. Now, it
-	// is handy that ADS doesn't really implement "connections" so we can just
-	// use the AMS port of our R0_IO object, but adust the target AmsPort.
-	const AmsAddr addr{ ecatMaster, 0xffff };
-	const auto status = AdsSyncReadWriteReqEx2(
-		device.GetLocalPort(), &addr, ECADS_IGRP_MASTER_FLBCMDS, 0,
-		sizeof(cmd), &cmd, sizeof(cmd), &cmd, &bytesRead);
+	// The EtherCAT master is a different AdsDevice with a NetId of its own.
+	// In standalone mode that NetId needs a route through our gateway, too.
+	const AdsDevice master{ gw, ecatMaster, 0xffff };
+	const auto status = master.ReadWriteReqEx2(ECADS_IGRP_MASTER_FLBCMDS, 0,
+						   sizeof(cmd), &cmd,
+						   sizeof(cmd), &cmd,
+						   &bytesRead);
 
 	// When no coupler is connected, the request returns a device timeout
 	if (status == ADSERR_DEVICE_TIMEOUT) {
