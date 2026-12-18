@@ -1,0 +1,1 @@
+obj-${DEB_HOST_GNU_TYPE}/adstool usr/bin

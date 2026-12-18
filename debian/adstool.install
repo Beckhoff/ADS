@@ -1,2 +1,1 @@
-obj-${DEB_HOST_GNU_TYPE}/adstool usr/bin
 obj-${DEB_HOST_GNU_TYPE}/tcadstool usr/bin
