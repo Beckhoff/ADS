@@ -1,11 +1,18 @@
 #!/usr/bin/make -f
 
 %:
-	dh $@
+	dh $@ --buildsystem=meson
 
-# Fail, rather than build adstool without Secure ADS. dh builds through our
-# Makefile, which passes these to meson.
-export MESON_OPTIONS = -Dtls=enabled
+# Fail, rather than build adstool without Secure ADS.
+MESON_OPTIONS = -Dtls=enabled
+MESON_OPTIONS += -Dtcadsdll_include=/usr/include -Dtcadsdll_lib=/usr/lib
+
+override_dh_auto_configure:
+	dh_auto_configure -- $(MESON_OPTIONS)
+
+override_dh_auto_build:
+	dh_auto_build
+	$(MAKE) -C doc man
 
 override_dh_auto_install:
 	# TODO: fix upstream git-restore-mtime for directories[1].
@@ -21,4 +28,5 @@ override_dh_auto_install:
 	# Normalize timestamps for reproducible package builds
 	/usr/lib/git-core/git-restore-mtime
 
-	dh_auto_install
+	# No "meson install", it would add libraries we don't ship. dh_install
+	# picks our files from the source and build tree.

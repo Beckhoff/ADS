@@ -1,2 +1,5 @@
-usr/lib/libAdsLib.a
-usr/include/AdsLib/*
+AdsLib/*.h usr/include/AdsLib
+AdsLib/TwinCAT/*.h usr/include/AdsLib/TwinCAT
+AdsLib/bhf/*.h usr/include/AdsLib/bhf
+AdsLib/standalone/*.h usr/include/AdsLib/standalone
+obj-${DEB_HOST_GNU_TYPE}/libAdsLib.a usr/lib

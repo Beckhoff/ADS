@@ -1,3 +1,2 @@
-usr/bin/adstool
-usr/bin/tcadstool
-usr/share/man/man1/adstool.1
+obj-${DEB_HOST_GNU_TYPE}/adstool usr/bin
+obj-${DEB_HOST_GNU_TYPE}/tcadstool usr/bin
