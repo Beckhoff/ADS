@@ -194,6 +194,12 @@ ecat list-masters
 Print a list of all active EtherCAT Masters and their respective AmsNetIds to
 stdout.
 
+ecat list-slaves
+""""""""""""""""
+Print the address and state of each slave configured for the EtherCAT Master
+<target> to stdout. To get the NetId of the EtherCAT Master use the
+'ecat list-masters' command.
+
 file delete <path>
 """""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""
 Delete a file from <path>.
@@ -471,6 +477,17 @@ Print out the packet counts of the DC Diagnosis
 .. code-block:: shell
 
 	$ adstool 5.121.233.243.2.1 dc-diag print
+
+ecat
+""""
+Show the state of all slaves, the third one is missing on the bus
+
+.. code-block:: shell
+
+	$ adstool 5.121.233.243.2.1 ecat list-slaves
+	1001 | OP
+	1002 | OP
+	1003 | INIT NO_COMM
 
 file
 """"

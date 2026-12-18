@@ -105,6 +105,16 @@ COMMANDS:
 	ecat list-masters
 		Print a list of all active EtherCAT Masters and their respective AmsNetIds to stdout
 
+	ecat list-slaves
+		Print the address and state of each slave configured for the EtherCAT Master <target> to stdout.
+		To get the NetId of the EtherCAT Master use the 'ecat list-masters' command.
+	examples:
+		Show the state of all slaves, the third one is missing on the bus
+		$ adstool 5.121.233.243.2.1 ecat list-slaves
+		1001 | OP
+		1002 | OP
+		1003 | INIT NO_COMM
+
 	file read <path>
 		Dump content of the file from <path> to stdout
 	examples:
@@ -412,12 +422,15 @@ int RunDCDiag(const AmsNetId netid, const uint16_t port,
 int RunECat(const AmsNetId netid, const uint16_t port,
 	    const bhf::ads::GatewayConfig &gw, bhf::Commandline &args)
 {
-	const auto command =
-		args.Pop<std::string>("ecat command is missing (list)");
+	const auto command = args.Pop<std::string>(
+		"ecat command is missing (list-masters, list-slaves)");
 
-	auto device = bhf::ads::ECatAccess(gw, netid, port);
 	if (!command.compare("list-masters")) {
+		auto device = bhf::ads::ECatAccess(gw, netid, port);
 		return device.ListECatMasters(std::cout);
+	} else if (!command.compare("list-slaves")) {
+		auto master = bhf::ads::ECatMasterAccess(gw, netid, port);
+		return master.ListSlaves(std::cout);
 	}
 
 	LOG_ERROR(__FUNCTION__ << "(): Unknown ecat command '" << command
