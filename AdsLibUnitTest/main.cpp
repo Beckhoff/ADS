@@ -1205,6 +1205,80 @@ struct TestAmsRouter : test_base<TestAmsRouter> {
 		}
 		peer.join();
 	}
+
+	/** When the peer closes the connection, e.g. because the target
+	 * restarted, adding one of its routes again has to give that route a
+	 * new connection and keep its count. Other routes through the gateway
+	 * follow, once they are added again, too, and the closed connection
+	 * goes away with the last of them.
+	 */
+	void testAddRouteReconnects(const std::string &)
+	{
+		static const AmsNetId target{ 127, 0, 0, 1, 1, 1 };
+		static const AmsNetId master{ 127, 0, 0, 1, 3, 1 };
+		LoopbackPort server;
+		server.Listen(1);
+		std::promise<void> restart;
+		auto restarting = restart.get_future();
+		std::thread peer([&]() {
+			// the target restarts and closes our first connection
+			const SOCKET first = server.Accept();
+			restarting.wait();
+			closesocket(first);
+
+			const SOCKET second = server.Accept();
+			// until the testee closes
+			LoopbackPort::Read(second, SIZE_MAX);
+			closesocket(second);
+		});
+
+		bool reconnected = false;
+		{
+			const bhf::ads::GatewayConfig gw{ server.address };
+			AmsRouter testee;
+			fructose_assert_eq(0, testee.AddRoute(target, gw));
+			fructose_assert_eq(0, testee.AddRoute(master, gw));
+			const std::weak_ptr<AmsConnection> closed =
+				testee.GetConnection(target);
+
+			// once a request failed, we know the peer closed
+			restart.set_value();
+			const AmsAddr destination{ target, AMSPORT_R0_PLC_TC3 };
+			AmsRequest request{ destination, testee.OpenPort(),
+					    AoEHeader::READ_STATE };
+			fructose_assert_eq(GLOBALERR_TCP_SEND,
+					   testee.AdsRequest(request));
+
+			fructose_assert_eq(0, testee.AddRoute(target, gw));
+			const auto connection = testee.GetConnection(target);
+			reconnected = connection &&
+				      (connection != closed.lock());
+			fructose_assert(reconnected);
+			fructose_assert(testee.GetConnection(master) ==
+					closed.lock());
+
+			fructose_assert_eq(0, testee.AddRoute(master, gw));
+			fructose_assert(testee.GetConnection(master) ==
+					connection);
+			fructose_assert(closed.expired());
+
+			for (const auto &ams :
+			     { target, target, master, master }) {
+				fructose_assert(!!testee.GetConnection(ams));
+				testee.DelRoute(ams);
+			}
+			fructose_assert(!testee.GetConnection(target));
+			fructose_assert(!testee.GetConnection(master));
+		}
+		if (!reconnected) {
+			// the peer still waits for a second connection
+			const TcpSocket dummy{ bhf::ads::GetListOfAddresses(
+						       server.address)
+						       .get(),
+					       1000 };
+		}
+		peer.join();
+	}
 };
 
 struct TestAmsSocket : test_base<TestAmsSocket> {
@@ -2579,6 +2653,8 @@ int main()
 	TestAmsRouter amsRouterTest(errorstream);
 	amsRouterTest.add_test("testRoutesShareConnection",
 			       &TestAmsRouter::testRoutesShareConnection);
+	amsRouterTest.add_test("testAddRouteReconnects",
+			       &TestAmsRouter::testAddRouteReconnects);
 	failedTests += amsRouterTest.run();
 
 	TestFrame frameTest(errorstream);
