@@ -790,6 +790,29 @@ struct TestTcpSocket : test_base<TestTcpSocket> {
 		fructose_assert_eq(0U, written);
 	}
 
+	/** A peer can reset the connection instead of closing it, e.g. when it
+	 * crashed. Reading has to fail then, too, instead of returning nothing
+	 * for us to try again. Windows reports the reset again and again.
+	 */
+	void testReadAfterPeerReset(const std::string &)
+	{
+		LoopbackPort server;
+		server.Listen(1);
+
+		const Testee testee{ server.address, 1000 };
+		const SOCKET peer = server.Accept();
+		const linger reset{ 1, 0 };
+		setsockopt(peer, SOL_SOCKET, SO_LINGER,
+			   reinterpret_cast<const char *>(&reset),
+			   sizeof(reset));
+		closesocket(peer);
+
+		uint8_t buffer[1];
+		fructose_assert_exception(testee.read(buffer, sizeof(buffer),
+						      nullptr),
+					  std::runtime_error);
+	}
+
 	void testConnectTimeout(const std::string &)
 	{
 		const FullBacklog server;
@@ -2739,6 +2762,8 @@ int main()
 #endif
 	tcpSocketTest.add_test("testWriteAfterPeerClosed",
 			       &TestTcpSocket::testWriteAfterPeerClosed);
+	tcpSocketTest.add_test("testReadAfterPeerReset",
+			       &TestTcpSocket::testReadAfterPeerReset);
 	failedTests += tcpSocketTest.run();
 
 	TestAmsSocket amsSocketTest(errorstream);
