@@ -294,11 +294,18 @@ size_t Socket::read(uint8_t *buffer, size_t maxBytes, timeval *timeout) const
 	if ((0 == bytesRead) || (lastError == CONNECTION_CLOSED) ||
 	    (lastError == CONNECTION_ABORTED)) {
 		throw std::runtime_error("connection closed by remote");
-	} else {
-		LOG_ERROR("read frame failed with error: "
-			  << std::dec << std::strerror(lastError));
 	}
-	return 0;
+	/** the connection is fine, there was just nothing to read */
+	if ((lastError == WSAEINTR) || (lastError == WSAEWOULDBLOCK)) {
+		return 0;
+	}
+	/**
+	 * Any other error, like a reset by the peer, ends the connection, too.
+	 * Our callers would only try again, and Windows reports a reset again
+	 * on every try.
+	 */
+	throw std::system_error(lastError, std::system_category(),
+				"read frame failed");
 }
 
 Frame &Socket::read(Frame &frame, timeval *timeout) const

@@ -24,6 +24,7 @@ typedef int SOCKET;
 #define WSAGetLastError() errno
 #define WSASetLastError(X) (void)(errno = (X))
 #define WSAECONNRESET ECONNRESET
+#define WSAEINTR EINTR
 #define WSAENOTSOCK EBADF
 #define WSAETIMEDOUT ETIMEDOUT
 #define WSAEWOULDBLOCK EWOULDBLOCK
