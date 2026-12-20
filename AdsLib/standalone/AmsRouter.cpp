@@ -50,16 +50,20 @@ long AmsRouter::AddRoute(AmsNetId ams, const bhf::ads::GatewayConfig &gw)
 
 	AwaitConnectionAttempts(ams, lock);
 
-	const auto oldConnection = GetConnection(ams);
-	if (oldConnection &&
-	    (!oldConnection->Carries(gw.tls) ||
-	     !oldConnection->IsConnectedTo(hostAddresses.get()))) {
-		/**
-           There is already a route for this AmsNetId, but with
-           a different IP or TLS settings. The old route has to be
-           deleted, first!
-         */
-		return ROUTERERR_PORTALREADYINUSE;
+	const auto route = mapping.find(ams);
+	if (route != mapping.end()) {
+		const auto &conn = route->second.connection;
+		if (!conn->Carries(gw.tls) ||
+		    !conn->IsConnectedTo(hostAddresses.get())) {
+			/**
+			   There is already a route for this AmsNetId, but with
+			   a different IP or TLS settings. The old route has to be
+			   deleted, first!
+			 */
+			return ROUTERERR_PORTALREADYINUSE;
+		}
+		++route->second.count;
+		return 0;
 	}
 
 	/** plain and Secure ADS connections to one host exist side by side */
@@ -79,8 +83,7 @@ long AmsRouter::AddRoute(AmsNetId ams, const bhf::ads::GatewayConfig &gw)
 					<< " exists with different TLS settings");
 				return ROUTERERR_PORTALREADYINUSE;
 			}
-			conn->refCount++;
-			mapping[ams] = conn;
+			mapping[ams] = Route{ conn, 1 };
 			return 0;
 		}
 	}
@@ -101,8 +104,7 @@ long AmsRouter::AddRoute(AmsNetId ams, const bhf::ads::GatewayConfig &gw)
 		if (!localAddr) {
 			localAddr = AmsNetId{ conn->ownIp };
 		}
-		conn->refCount++;
-		mapping[ams] = conn;
+		mapping[ams] = Route{ conn, 1 };
 		return !conn->ownIp;
 	} catch (...) {
 		if (!lock.owns_lock()) {
@@ -123,12 +125,10 @@ void AmsRouter::DelRoute(const AmsNetId &ams)
 	AwaitConnectionAttempts(ams, lock);
 
 	auto route = mapping.find(ams);
-	if (route != mapping.end()) {
-		AmsConnection *conn = route->second.get();
-		if (0 == --conn->refCount) {
-			mapping.erase(route);
-			unused = ReleaseIfLastConnection(conn);
-		}
+	if ((route != mapping.end()) && !--route->second.count) {
+		const auto conn = route->second.connection.get();
+		mapping.erase(route);
+		unused = ReleaseIfLastConnection(conn);
 	}
 }
 
@@ -138,7 +138,7 @@ AmsRouter::ReleaseIfLastConnection(const AmsConnection *const conn)
 	std::shared_ptr<AmsConnection> released;
 	if (conn) {
 		for (const auto &r : mapping) {
-			if (r.second.get() == conn) {
+			if (r.second.connection.get() == conn) {
 				return released;
 			}
 		}
@@ -225,7 +225,7 @@ std::shared_ptr<AmsConnection> AmsRouter::GetConnection(const AmsNetId &ams)
 	std::lock_guard<std::recursive_mutex> lock(mutex);
 	const auto it = mapping.find(ams);
 	if (it != mapping.end()) {
-		return it->second;
+		return it->second.connection;
 	}
 	return {};
 }

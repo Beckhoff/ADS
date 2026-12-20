@@ -95,7 +95,6 @@ AmsConnection::AmsConnection(Router &__router,
 	, socket(ConnectTo(destination, gw, localNetId))
 	, tls(gw.tls)
 	, closed(false)
-	, refCount(0)
 	, invokeId(0)
 	, ownIp(socket->Connect())
 {

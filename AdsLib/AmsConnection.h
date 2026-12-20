@@ -116,7 +116,6 @@ struct AmsConnection {
 	std::promise<void> receiverExit;
 	// true once nothing can be received anymore, e.g. the peer closed
 	std::atomic<bool> closed;
-	std::atomic<size_t> refCount;
 	std::atomic<uint32_t> invokeId;
 	std::atomic<bool> closing{ false };
 	std::array<AmsResponse, Router::NUM_PORTS_MAX> queue;

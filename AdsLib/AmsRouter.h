@@ -46,7 +46,14 @@ struct AmsRouter : Router {
 	std::condition_variable_any connection_attempt_events;
 	std::map<AmsNetId, std::tuple<> > connection_attempts;
 	std::list<std::shared_ptr<AmsConnection> > connections;
-	std::map<AmsNetId, std::shared_ptr<AmsConnection> > mapping;
+
+	struct Route {
+		std::shared_ptr<AmsConnection> connection;
+
+		/** how often AddRoute() was called, but not DelRoute(), yet */
+		size_t count;
+	};
+	std::map<AmsNetId, Route> mapping;
 
 	void
 	AwaitConnectionAttempts(const AmsNetId &ams,
