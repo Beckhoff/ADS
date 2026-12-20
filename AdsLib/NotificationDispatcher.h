@@ -23,13 +23,20 @@ struct NotificationDispatcher {
 	void Emplace(uint32_t hNotify,
 		     std::shared_ptr<Notification> notification);
 	long Erase(uint32_t hNotify, uint32_t tmms);
+
+	/**
+	 * The connection, which deletes our notifications on its peer, is
+	 * gone. From now on, Erase() only forgets about them.
+	 */
+	void Detach();
 	void Notify();
 	void Run();
 
-	const DeleteNotificationCallback deleteNotification;
 	RingBuffer ring;
 
     private:
+	DeleteNotificationCallback deleteNotification;
+	std::mutex deleteMutex;
 	std::map<uint32_t, std::shared_ptr<Notification> > notifications;
 	std::recursive_mutex mutex;
 	Semaphore sem;

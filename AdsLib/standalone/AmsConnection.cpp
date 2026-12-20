@@ -124,6 +124,16 @@ AmsConnection::~AmsConnection()
 		socket->Shutdown();
 	}
 	receiver.join();
+
+	/**
+	 * Ports keep our dispatchers to delete their notifications later, but
+	 * we won't be there to do it. Waits for an Erase() that is asking us
+	 * right now, which fails fast, as the receiver is gone.
+	 */
+	std::lock_guard<std::recursive_mutex> lock(dispatcherListMutex);
+	for (const auto &dispatcher : dispatcherList) {
+		dispatcher.second->Detach();
+	}
 }
 
 SharedDispatcher

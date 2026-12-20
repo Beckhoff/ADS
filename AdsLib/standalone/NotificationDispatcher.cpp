@@ -9,8 +9,8 @@
 
 NotificationDispatcher::NotificationDispatcher(
 	DeleteNotificationCallback callback)
-	: deleteNotification(callback)
-	, ring(4 * 1024 * 1024)
+	: ring(4 * 1024 * 1024)
+	, deleteNotification(callback)
 	, stopExecution(false)
 	, thread(&NotificationDispatcher::Run, this)
 {
@@ -32,10 +32,22 @@ void NotificationDispatcher::Emplace(uint32_t hNotify,
 
 long NotificationDispatcher::Erase(uint32_t hNotify, uint32_t tmms)
 {
-	const auto status = deleteNotification(hNotify, tmms);
+	long status = GLOBALERR_MISSING_ROUTE;
+	{
+		std::lock_guard<std::mutex> lock(deleteMutex);
+		if (deleteNotification) {
+			status = deleteNotification(hNotify, tmms);
+		}
+	}
 	std::lock_guard<std::recursive_mutex> lock(mutex);
 	notifications.erase(hNotify);
 	return status;
+}
+
+void NotificationDispatcher::Detach()
+{
+	std::lock_guard<std::mutex> lock(deleteMutex);
+	deleteNotification = nullptr;
 }
 
 std::shared_ptr<Notification> NotificationDispatcher::Find(uint32_t hNotify)
