@@ -66,5 +66,14 @@ struct AmsRouter : Router {
 	std::shared_ptr<AmsConnection>
 	ReleaseIfLastConnection(const AmsConnection *conn);
 
+	/**
+	 * Route ams through conn, once more. Returns the connection ams used
+	 * before, if no route uses that anymore, for the caller to drop it
+	 * after it released the mutex.
+	 */
+	std::shared_ptr<AmsConnection>
+	AddMapping(const AmsNetId &ams,
+		   const std::shared_ptr<AmsConnection> &conn);
+
 	std::array<AmsPort, NUM_PORTS_MAX> ports;
 };

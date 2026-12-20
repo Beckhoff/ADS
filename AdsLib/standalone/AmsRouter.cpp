@@ -46,6 +46,8 @@ long AmsRouter::AddRoute(AmsNetId ams, const bhf::ads::GatewayConfig &gw)
 	auto hostAddresses = bhf::ads::GetListOfAddresses(
 		gw.host, secure ? "8016" : "48898");
 
+	/** declared first, so it is dropped after we released the mutex */
+	std::shared_ptr<AmsConnection> unused;
 	std::unique_lock<std::recursive_mutex> lock(mutex);
 
 	AwaitConnectionAttempts(ams, lock);
@@ -62,13 +64,21 @@ long AmsRouter::AddRoute(AmsNetId ams, const bhf::ads::GatewayConfig &gw)
 			 */
 			return ROUTERERR_PORTALREADYINUSE;
 		}
-		++route->second.count;
-		return 0;
+		if (!conn->closed) {
+			++route->second.count;
+			return 0;
+		}
+		/** the peer closed it, this route gets a new connection */
 	}
 
-	/** plain and Secure ADS connections to one host exist side by side */
+	/**
+	 * Plain and Secure ADS connections to one host exist side by side.
+	 * Other routes stay on a connection the peer closed, until they are
+	 * added again, too.
+	 */
 	for (const auto &conn : connections) {
-		if ((secure ==
+		if (!conn->closed &&
+		    (secure ==
 		     (bhf::ads::TlsConfig::Mode::NONE != conn->tls.mode)) &&
 		    conn->IsConnectedTo(hostAddresses.get())) {
 			/**
@@ -83,7 +93,7 @@ long AmsRouter::AddRoute(AmsNetId ams, const bhf::ads::GatewayConfig &gw)
 					<< " exists with different TLS settings");
 				return ROUTERERR_PORTALREADYINUSE;
 			}
-			mapping[ams] = Route{ conn, 1 };
+			unused = AddMapping(ams, conn);
 			return 0;
 		}
 	}
@@ -104,7 +114,7 @@ long AmsRouter::AddRoute(AmsNetId ams, const bhf::ads::GatewayConfig &gw)
 		if (!localAddr) {
 			localAddr = AmsNetId{ conn->ownIp };
 		}
-		mapping[ams] = Route{ conn, 1 };
+		unused = AddMapping(ams, conn);
 		return !conn->ownIp;
 	} catch (...) {
 		if (!lock.owns_lock()) {
@@ -152,6 +162,17 @@ AmsRouter::ReleaseIfLastConnection(const AmsConnection *const conn)
 		}
 	}
 	return released;
+}
+
+std::shared_ptr<AmsConnection>
+AmsRouter::AddMapping(const AmsNetId &ams,
+		      const std::shared_ptr<AmsConnection> &conn)
+{
+	auto &route = mapping[ams];
+	const auto previous = route.connection;
+	route.connection = conn;
+	++route.count;
+	return ReleaseIfLastConnection(previous.get());
 }
 
 uint16_t AmsRouter::OpenPort()
