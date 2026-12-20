@@ -6,6 +6,7 @@
 #include <AdsLib.h>
 
 #include "AdsDevice.h"
+#include "AdsNotificationOOI.h"
 #include "AmsConnection.h"
 #include "AmsRouter.h"
 #include "Frame.h"
@@ -1336,6 +1337,19 @@ struct TestAdsNotification : test_base<TestAdsNotification> {
 		return attrib;
 	}
 
+	static void Send(SOCKET peer, const AoEHeader &header,
+			 const void *payload, uint32_t length)
+	{
+		const AmsTcpHeader tcpHeader{ static_cast<uint32_t>(
+			sizeof(header) + length) };
+		send(peer, reinterpret_cast<const char *>(&tcpHeader),
+		     static_cast<int>(sizeof(tcpHeader)), 0);
+		send(peer, reinterpret_cast<const char *>(&header),
+		     static_cast<int>(sizeof(header)), 0);
+		send(peer, reinterpret_cast<const char *>(payload),
+		     static_cast<int>(length), 0);
+	}
+
 	struct Listener : LoopbackPort {
 		Listener()
 		{
@@ -1366,7 +1380,44 @@ struct TestAdsNotification : test_base<TestAdsNotification> {
 		SOCKET socket;
 		std::promise<uint32_t> deleted;
 		std::thread thread;
+
+		// Send after registration returns, when the dispatcher knows the handle.
+		void Notify(uint32_t hNotify, uint32_t value) const
+		{
+			AmsAddr client;
+			const auto status = AdsGetLocalAddressEx(
+				device.GetLocalPort(), &client);
+			if (status) {
+				throw AdsException(status);
+			}
+			const auto le = bhf::ads::htole(value);
+			const auto pos = reinterpret_cast<const uint8_t *>(&le);
+			// cbLength counts six words of headers and the sample
+			auto payload = TestNotificationDispatcher::Payload(
+				6 * sizeof(uint32_t) + sizeof(le), 1, 1,
+				hNotify, sizeof(le));
+			payload.insert(payload.end(), pos, pos + sizeof(le));
+			const auto length =
+				static_cast<uint32_t>(payload.size());
+			const AoEHeader notification{
+				client.netId,
+				client.port,
+				device.m_Addr.netId,
+				device.m_Addr.port,
+				AoEHeader::DEVICE_NOTIFICATION,
+				length,
+				0
+			};
+			Send(socket, notification, payload.data(), length);
+		}
 	};
+
+	static uint32_t Sample(const AdsNotificationHeader *header)
+	{
+		uint32_t value;
+		memcpy(&value, header + 1, sizeof(value));
+		return bhf::ads::letoh(value);
+	}
 
 	/** the value a callback passed on, 0 if it didn't within 2 seconds */
 	static uint32_t Await(std::future<uint32_t> value)
@@ -1376,6 +1427,150 @@ struct TestAdsNotification : test_base<TestAdsNotification> {
 			return 0;
 		}
 		return value.get();
+	}
+
+	/** A callback can carry its state, instead of getting it through
+	 * hUser. Each one has to get the notifications of its own handle.
+	 */
+	void testCallbacksCarryState(const std::string &)
+	{
+		static const AmsNetId netId{ 127, 0, 0, 1, 104, 1 };
+		Peer peer{ netId };
+		std::promise<uint32_t> first;
+		std::promise<uint32_t> second;
+		const AdsNotification a{
+			peer.device, 0x4020, 0, Attrib(),
+			[&first](const AmsAddr *,
+				 const AdsNotificationHeader *header) {
+				const auto sample = Sample(header);
+				if (!sample) {
+					throw std::runtime_error(
+						"unexpected zero sample");
+				}
+				first.set_value(sample);
+			}
+		};
+		const AdsNotification b{
+			peer.device, 0x4020, 4, Attrib(),
+			[&second](const AmsAddr *,
+				  const AdsNotificationHeader *header) {
+				second.set_value(Sample(header));
+			}
+		};
+		peer.Notify(1, 0); // throwing must not cost the next sample
+		peer.Notify(1, 0x11);
+		peer.Notify(2, 0x22);
+		fructose_assert_eq(0x11U, Await(first.get_future()));
+		fructose_assert_eq(0x22U, Await(second.get_future()));
+	}
+
+	/** The route can go away while a callback is running. Its notification
+	 * may then be the last owner of the dispatcher on which it runs.
+	 */
+	void testCallbackDeletesItself(const std::string &)
+	{
+		static const AmsNetId netId{ 127, 0, 0, 1, 105, 1 };
+		struct Subscriber : Peer {
+			using Peer::Peer;
+			std::promise<uint32_t> completed;
+			std::promise<AdsHandle> subscription;
+		};
+		auto owner = std::make_shared<Subscriber>(netId);
+		std::weak_ptr<Subscriber> weak = owner;
+		owner->subscription.set_value(owner->device.GetHandle(
+			0x4020, 0, Attrib(),
+			[weak](const AmsAddr *,
+			       const AdsNotificationHeader *header) {
+				if (const auto subscriber = weak.lock()) {
+					auto notification =
+						subscriber->subscription
+							.get_future()
+							.get();
+					bhf::ads::DelLocalRoute(netId);
+					notification.reset();
+					subscriber->completed.set_value(
+						Sample(header));
+				}
+			}));
+		owner->Notify(1, 0x11);
+		fructose_assert_eq(0x11U, Await(owner->completed.get_future()));
+	}
+
+	/** Unregistering must wait for user code that is still using its captures,
+	 * even after the server has acknowledged the delete.
+	 */
+	void testDeleteWaitsForCallback(const std::string &)
+	{
+		static const AmsNetId netId{ 127, 0, 0, 1, 106, 1 };
+		const uint32_t handle = 1;
+		Peer peer{ netId };
+		struct Progress {
+			std::promise<void> entered;
+			std::promise<void> left;
+		};
+		const auto progress = std::make_shared<Progress>();
+		std::promise<void> release;
+		const auto released = release.get_future().share();
+		auto callbackLeft = progress->left.get_future();
+		auto notification = std::make_unique<AdsNotification>(
+			peer.device, 0x4020, 0, Attrib(),
+			[progress, released](const AmsAddr *,
+					     const AdsNotificationHeader *) {
+				progress->entered.set_value();
+				// Bound the wait even if the test fails before releasing us.
+				released.wait_for(std::chrono::seconds(10));
+				progress->left.set_value();
+			});
+		peer.Notify(handle, 0x11);
+		fructose_assert(std::future_status::ready ==
+				progress->entered.get_future().wait_for(
+					std::chrono::seconds(2)));
+
+		auto deleting = std::async(std::launch::async, [&]() {
+			notification.reset();
+			return callbackLeft.wait_for(std::chrono::seconds(0)) ==
+			       std::future_status::ready;
+		});
+		const auto deleted = Await(peer.deleted.get_future());
+		fructose_assert_eq(handle, deleted);
+		if (handle == deleted) {
+			// The port releases its lock after processing the reply and
+			// erasing the handle. Only the local callback can now hold up deletion.
+			fructose_assert_eq(ADSERR_CLIENT_REMOVEHASH,
+					   AdsSyncDelDeviceNotificationReqEx(
+						   peer.device.GetLocalPort(),
+						   &peer.device.m_Addr,
+						   handle));
+			const auto pending = deleting.wait_for(
+				std::chrono::milliseconds(100));
+			fructose_assert(pending == std::future_status::timeout);
+		}
+		release.set_value();
+		fructose_assert(deleting.get());
+	}
+
+	void testFailedRegistrationReleasesCallback(const std::string &)
+	{
+		static const AmsNetId netId{ 127, 0, 0, 1, 107, 1 };
+		Peer peer{ netId };
+		bhf::ads::DelLocalRoute(netId);
+		std::weak_ptr<int> capture;
+		try {
+			auto state = std::make_shared<int>(0);
+			capture = state;
+			const AdsNotification notification{
+				peer.device, 0x4020, 0, Attrib(),
+				[state](const AmsAddr *,
+					const AdsNotificationHeader *) {
+					++*state;
+				}
+			};
+			fructose_fail("subscribed through a deleted route");
+		} catch (const AdsException &ex) {
+			fructose_assert_eq(GLOBALERR_MISSING_ROUTE,
+					   ex.errorCode);
+		}
+		fructose_assert(capture.expired());
 	}
 
 	void testPointerCallbackKeepsHandle(const std::string &)
@@ -2769,6 +2964,18 @@ int main()
 	failedTests += amsRouterTest.run();
 
 	TestAdsNotification adsNotificationTest;
+	adsNotificationTest.add_test(
+		"testCallbackDeletesItself",
+		&TestAdsNotification::testCallbackDeletesItself);
+	adsNotificationTest.add_test(
+		"testCallbacksCarryState",
+		&TestAdsNotification::testCallbacksCarryState);
+	adsNotificationTest.add_test(
+		"testDeleteWaitsForCallback",
+		&TestAdsNotification::testDeleteWaitsForCallback);
+	adsNotificationTest.add_test(
+		"testFailedRegistrationReleasesCallback",
+		&TestAdsNotification::testFailedRegistrationReleasesCallback);
 	adsNotificationTest.add_test(
 		"testPointerCallbackKeepsHandle",
 		&TestAdsNotification::testPointerCallbackKeepsHandle);
