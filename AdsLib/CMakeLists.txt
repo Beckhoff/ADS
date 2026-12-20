@@ -167,12 +167,6 @@ if (TcAdsDll_FOUND AND NOT STANDALONE_ONLY)
             PUBLIC
             USE_TWINCAT_ROUTER
     )
-    if (BUILD_SHARED_LIBS)
-        target_compile_definitions(TcAdsLib
-                PUBLIC
-                BHF_ADS_EXPORT_C
-        )
-    endif ()
     list(APPEND LIST_TARGETS_TO_INSTALL TcAdsLib)
 endif ()
 
