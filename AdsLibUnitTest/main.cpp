@@ -7,6 +7,7 @@
 
 #include "AdsDevice.h"
 #include "AmsConnection.h"
+#include "AmsRouter.h"
 #include "Frame.h"
 #include "NotificationDispatcher.h"
 #include "RingBuffer.h"
@@ -1151,6 +1152,58 @@ struct TestAmsConnection : test_base<TestAmsConnection> {
 		fructose_assert(waited >= 500);
 		fructose_assert(waited < 5000);
 		closesocket(silentPeer);
+	}
+};
+
+struct TestAmsRouter : test_base<TestAmsRouter> {
+	std::ostream &out;
+
+	TestAmsRouter(std::ostream &outstream)
+		: out(outstream)
+	{
+	}
+
+	using LoopbackPort = TestTcpSocket::LoopbackPort;
+
+	/** Routes through one gateway share its connection, but each AmsNetId
+	 * counts its own AddRoute() calls. A route goes away, once deleted as
+	 * often as added, the connection with the last route.
+	 */
+	void testRoutesShareConnection(const std::string &)
+	{
+		static const AmsNetId target{ 127, 0, 0, 1, 1, 1 };
+		static const AmsNetId master{ 127, 0, 0, 1, 3, 1 };
+		LoopbackPort server;
+		server.Listen(1);
+		std::thread peer([&]() {
+			const SOCKET s = server.Accept();
+			// until the testee closes
+			LoopbackPort::Read(s, SIZE_MAX);
+			closesocket(s);
+		});
+
+		{
+			const bhf::ads::GatewayConfig gw{ server.address };
+			AmsRouter testee;
+			fructose_assert_eq(0, testee.AddRoute(target, gw));
+			fructose_assert_eq(0, testee.AddRoute(master, gw));
+			fructose_assert_eq(0, testee.AddRoute(target, gw));
+			const std::weak_ptr<AmsConnection> connection =
+				testee.GetConnection(target);
+			fructose_assert(testee.GetConnection(master) ==
+					connection.lock());
+
+			testee.DelRoute(target);
+			fructose_assert(!!testee.GetConnection(target));
+			testee.DelRoute(target);
+			fructose_assert(!testee.GetConnection(target));
+			fructose_assert(!!testee.GetConnection(master));
+
+			testee.DelRoute(master);
+			fructose_assert(!testee.GetConnection(master));
+			fructose_assert(connection.expired());
+		}
+		peer.join();
 	}
 };
 
@@ -2522,6 +2575,11 @@ int main()
 		"testCloseGivesUpOnSilentPeer",
 		&TestAmsConnection::testCloseGivesUpOnSilentPeer);
 	failedTests += amsConnectionTest.run();
+
+	TestAmsRouter amsRouterTest(errorstream);
+	amsRouterTest.add_test("testRoutesShareConnection",
+			       &TestAmsRouter::testRoutesShareConnection);
+	failedTests += amsRouterTest.run();
 
 	TestFrame frameTest(errorstream);
 	frameTest.add_test("testPopBeyondEnd", &TestFrame::testPopBeyondEnd);
