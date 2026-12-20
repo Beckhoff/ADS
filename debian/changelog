@@ -1,3 +1,18 @@
+adstool (113.0.39-1) trixie; urgency=medium
+
+  * AdsTool: add ecat list-slaves
+  * ECatAccess: read the states of EtherCAT slaves
+  * ECatAccess: fix the slave count in standalone mode
+  * debian: build standalone packages without TwinCAT
+  * debian: split adstool-standalone from adstool
+  * ECatAccess: complete relative EtherCAT master NetIds
+  * AdsNotification: allow samples shorter than registered
+  * AdsNotification: take Size() from the buffer
+  * AmsConnection: don't log expected close on local shutdown
+  * TlsSocket: don't odr-use HOSTNAME_SIZE
+
+ -- Patrick Bruenn <p.bruenn@beckhoff.com>  Sun, 20 Dec 2026 10:56:49 +0000
+
 adstool (113.0.38-1) trixie; urgency=medium
 
   * debian: build adstool with Secure ADS

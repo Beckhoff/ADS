@@ -30,7 +30,7 @@
 
 static int version()
 {
-	std::cout << "113.0.38-1\n";
+	std::cout << "113.0.39-1\n";
 	return 0;
 }
 
