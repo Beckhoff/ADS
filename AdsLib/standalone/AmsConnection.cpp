@@ -348,6 +348,14 @@ void AmsConnection::ReceiveFrame(AmsResponse *const response, size_t bytesLeft,
 						  << " timed out");
 		response->Notify(ADSERR_CLIENT_SYNCTIMEOUT);
 		socket->Skip(bytesLeft);
+	} catch (...) {
+		/**
+		 * The receiver ends with this, but FailPending() can't fail this
+		 * response anymore: GetPending() took it already, so its request
+		 * would wait for us forever.
+		 */
+		response->Notify(GLOBALERR_TCP_SEND);
+		throw;
 	}
 }
 
