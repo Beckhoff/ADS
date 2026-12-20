@@ -31,7 +31,13 @@ struct AmsRouter : Router {
 	 */
 	long AddRoute(AmsNetId ams, const bhf::ads::GatewayConfig &gw);
 	void DelRoute(const AmsNetId &ams);
-	AmsConnection *GetConnection(const AmsNetId &pAddr);
+
+	/**
+	 * The connection of a route, alive while the caller holds it. Deleting
+	 * the route meanwhile only drops the reference of the route, the last
+	 * one closes the connection.
+	 */
+	std::shared_ptr<AmsConnection> GetConnection(const AmsNetId &ams);
 	long AdsRequest(AmsRequest &request);
 
     private:
@@ -39,18 +45,18 @@ struct AmsRouter : Router {
 	std::recursive_mutex mutex;
 	std::condition_variable_any connection_attempt_events;
 	std::map<AmsNetId, std::tuple<> > connection_attempts;
-	std::list<std::unique_ptr<AmsConnection> > connections;
-	std::map<AmsNetId, AmsConnection *> mapping;
+	std::list<std::shared_ptr<AmsConnection> > connections;
+	std::map<AmsNetId, std::shared_ptr<AmsConnection> > mapping;
 
 	void
 	AwaitConnectionAttempts(const AmsNetId &ams,
 				std::unique_lock<std::recursive_mutex> &lock);
 	/**
 	 * Take a connection no route uses anymore out of connections. The
-	 * caller destroys it, after it released the mutex, because closing a
+	 * caller drops it, after it released the mutex, because closing a
 	 * connection waits for the peer.
 	 */
-	std::unique_ptr<AmsConnection>
+	std::shared_ptr<AmsConnection>
 	ReleaseIfLastConnection(const AmsConnection *conn);
 
 	std::array<AmsPort, NUM_PORTS_MAX> ports;

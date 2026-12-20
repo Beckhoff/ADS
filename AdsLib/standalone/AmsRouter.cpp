@@ -80,7 +80,7 @@ long AmsRouter::AddRoute(AmsNetId ams, const bhf::ads::GatewayConfig &gw)
 				return ROUTERERR_PORTALREADYINUSE;
 			}
 			conn->refCount++;
-			mapping[ams] = conn.get();
+			mapping[ams] = conn;
 			return 0;
 		}
 	}
@@ -90,15 +90,13 @@ long AmsRouter::AddRoute(AmsNetId ams, const bhf::ads::GatewayConfig &gw)
 	lock.unlock();
 
 	try {
-		auto new_connection =
-			std::unique_ptr<AmsConnection>(new AmsConnection{
-				*this, hostAddresses.get(), gw, localNetId });
+		auto conn = std::make_shared<AmsConnection>(
+			*this, hostAddresses.get(), gw, localNetId);
 		lock.lock();
 		connection_attempts.erase(ams);
 		connection_attempt_events.notify_all();
 
-		connections.push_back(std::move(new_connection));
-		AmsConnection *const conn = connections.back().get();
+		connections.push_back(conn);
 		/** in case no local AmsNetId was set previously, we derive one */
 		if (!localAddr) {
 			localAddr = AmsNetId{ conn->ownIp };
@@ -118,15 +116,15 @@ long AmsRouter::AddRoute(AmsNetId ams, const bhf::ads::GatewayConfig &gw)
 
 void AmsRouter::DelRoute(const AmsNetId &ams)
 {
-	/** declared first, so it is destroyed after we released the mutex */
-	std::unique_ptr<AmsConnection> unused;
+	/** declared first, so it is dropped after we released the mutex */
+	std::shared_ptr<AmsConnection> unused;
 	std::unique_lock<std::recursive_mutex> lock(mutex);
 
 	AwaitConnectionAttempts(ams, lock);
 
 	auto route = mapping.find(ams);
 	if (route != mapping.end()) {
-		AmsConnection *conn = route->second;
+		AmsConnection *conn = route->second.get();
 		if (0 == --conn->refCount) {
 			mapping.erase(route);
 			unused = ReleaseIfLastConnection(conn);
@@ -134,13 +132,13 @@ void AmsRouter::DelRoute(const AmsNetId &ams)
 	}
 }
 
-std::unique_ptr<AmsConnection>
+std::shared_ptr<AmsConnection>
 AmsRouter::ReleaseIfLastConnection(const AmsConnection *const conn)
 {
-	std::unique_ptr<AmsConnection> released;
+	std::shared_ptr<AmsConnection> released;
 	if (conn) {
 		for (const auto &r : mapping) {
-			if (r.second == conn) {
+			if (r.second.get() == conn) {
 				return released;
 			}
 		}
@@ -222,14 +220,14 @@ long AmsRouter::SetTimeout(uint16_t port, uint32_t timeout)
 	return 0;
 }
 
-AmsConnection *AmsRouter::GetConnection(const AmsNetId &amsDest)
+std::shared_ptr<AmsConnection> AmsRouter::GetConnection(const AmsNetId &ams)
 {
 	std::lock_guard<std::recursive_mutex> lock(mutex);
-	const auto it = mapping.find(amsDest);
+	const auto it = mapping.find(ams);
 	if (it != mapping.end()) {
 		return it->second;
 	}
-	return nullptr;
+	return {};
 }
 
 long AmsRouter::AdsRequest(AmsRequest &request)
@@ -238,7 +236,7 @@ long AmsRouter::AdsRequest(AmsRequest &request)
 		*request.bytesRead = 0;
 	}
 
-	auto ads = GetConnection(request.destAddr.netId);
+	const auto ads = GetConnection(request.destAddr.netId);
 	if (!ads) {
 		return GLOBALERR_MISSING_ROUTE;
 	}
@@ -253,7 +251,7 @@ long AmsRouter::AddNotification(AmsRequest &request, uint32_t *pNotification,
 		*request.bytesRead = 0;
 	}
 
-	auto ads = GetConnection(request.destAddr.netId);
+	const auto ads = GetConnection(request.destAddr.netId);
 	if (!ads) {
 		return GLOBALERR_MISSING_ROUTE;
 	}
