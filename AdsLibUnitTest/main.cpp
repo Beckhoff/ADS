@@ -663,8 +663,11 @@ struct TestTcpSocket : test_base<TestTcpSocket> {
 			return peer;
 		}
 
-		/** read until we got bytesToRead or the other side closed */
-		static size_t Read(SOCKET peer, size_t bytesToRead)
+		/** read until we got bytesToRead or the other side closed, keep
+		 * the bytes in data, if given
+		 */
+		static size_t Read(SOCKET peer, size_t bytesToRead,
+				   uint8_t *const data = nullptr)
 		{
 			char buffer[256];
 			size_t total = 0;
@@ -672,7 +675,11 @@ struct TestTcpSocket : test_base<TestTcpSocket> {
 				const auto chunk = static_cast<int>(std::min(
 					sizeof(buffer), bytesToRead - total));
 				const int bytesRead =
-					recv(peer, buffer, chunk, 0);
+					recv(peer,
+					     data ? reinterpret_cast<char *>(
+							    data + total) :
+						    buffer,
+					     chunk, 0);
 				if (bytesRead <= 0) {
 					break;
 				}
@@ -893,6 +900,48 @@ struct TestAmsConnection : test_base<TestAmsConnection> {
 		fructose_assert_eq(GLOBALERR_TCP_SEND,
 				   ReadState(testee, TIMEOUT_MS));
 		fructose_assert(Since(start).count() < TIMEOUT_MS / 2);
+	}
+
+	/** A peer that closes the connection in the middle of a response cut
+	 * it off. The request it belongs to has to fail right away, too, and
+	 * not wait for the rest of the response forever.
+	 */
+	void testPeerClosedInResponseFailsRequest(const std::string &)
+	{
+		static const uint32_t TIMEOUT_MS = 5000;
+		LoopbackPort server;
+		server.Listen(1);
+		LocalRouter router;
+		Testee testee{ router, server.address };
+
+		std::thread closingPeer([&]() {
+			const SOCKET peer = server.Accept();
+			uint8_t frame[sizeof(AmsTcpHeader) + sizeof(AoEHeader)];
+			LoopbackPort::Read(peer, sizeof(frame), frame);
+			const AoEHeader request{ frame + sizeof(AmsTcpHeader) };
+
+			// announce the response, but close before its payload
+			const AoEHeader response{
+				request.sourceAddr(), request.sourcePort(),
+				request.targetAddr(), request.targetPort(),
+				request.cmdId(),      sizeof(AoEResponseHeader),
+				request.invokeId()
+			};
+			const AmsTcpHeader tcpHeader{
+				sizeof(response) + sizeof(AoEResponseHeader)
+			};
+			send(peer, reinterpret_cast<const char *>(&tcpHeader),
+			     static_cast<int>(sizeof(tcpHeader)), 0);
+			send(peer, reinterpret_cast<const char *>(&response),
+			     static_cast<int>(sizeof(response)), 0);
+			closesocket(peer);
+		});
+
+		const auto start = std::chrono::steady_clock::now();
+		fructose_assert_eq(GLOBALERR_TCP_SEND,
+				   ReadState(testee, TIMEOUT_MS));
+		fructose_assert(Since(start).count() < TIMEOUT_MS / 2);
+		closingPeer.join();
 	}
 
 	/** When we close a connection, we wait until the peer has seen that
@@ -2303,6 +2352,9 @@ int main()
 	amsConnectionTest.add_test(
 		"testPeerClosedFailsRequests",
 		&TestAmsConnection::testPeerClosedFailsRequests);
+	amsConnectionTest.add_test(
+		"testPeerClosedInResponseFailsRequest",
+		&TestAmsConnection::testPeerClosedInResponseFailsRequest);
 	amsConnectionTest.add_test("testCloseWaitsForPeer",
 				   &TestAmsConnection::testCloseWaitsForPeer);
 	amsConnectionTest.add_test(
