@@ -944,6 +944,90 @@ struct TestAmsConnection : test_base<TestAmsConnection> {
 		closingPeer.join();
 	}
 
+	/** play a peer, which adds and deletes notifications, until we close
+	 * the connection
+	 */
+	static void AnswerNotifications(SOCKET peer)
+	{
+		uint32_t nextHandle = 1;
+		uint8_t frame[sizeof(AmsTcpHeader) + sizeof(AoEHeader)];
+		while (sizeof(frame) ==
+		       LoopbackPort::Read(peer, sizeof(frame), frame)) {
+			const AoEHeader request{ frame + sizeof(AmsTcpHeader) };
+			LoopbackPort::Read(peer, request.length());
+
+			// the result and for a new notification its handle
+			const uint32_t payload[] = { 0, bhf::ads::htole(
+								nextHandle) };
+			uint32_t length = sizeof(payload[0]);
+			if (AoEHeader::ADD_DEVICE_NOTIFICATION ==
+			    request.cmdId()) {
+				length = sizeof(payload);
+				++nextHandle;
+			}
+			const AoEHeader response{
+				request.sourceAddr(), request.sourcePort(),
+				request.targetAddr(), request.targetPort(),
+				request.cmdId(),      length,
+				request.invokeId()
+			};
+			const AmsTcpHeader tcpHeader{ static_cast<uint32_t>(
+				sizeof(response) + length) };
+			send(peer, reinterpret_cast<const char *>(&tcpHeader),
+			     static_cast<int>(sizeof(tcpHeader)), 0);
+			send(peer, reinterpret_cast<const char *>(&response),
+			     static_cast<int>(sizeof(response)), 0);
+			send(peer, reinterpret_cast<const char *>(payload),
+			     static_cast<int>(length), 0);
+		}
+		closesocket(peer);
+	}
+
+	static void IgnoreNotification(const AmsAddr *,
+				       const AdsNotificationHeader *, uint32_t)
+	{
+	}
+
+	/** Deleting a route destroys its connection, but our port keeps the
+	 * notifications we added through it. Deleting them later, one by one
+	 * or by closing the port, has to fail, instead of asking the destroyed
+	 * connection to delete them on the peer.
+	 */
+	void testDelRouteBeforeNotifications(const std::string &)
+	{
+		static const AmsNetId netId{ 127, 0, 0, 1, 102, 1 };
+		LoopbackPort server;
+		server.Listen(1);
+		std::thread peer(
+			[&]() { AnswerNotifications(server.Accept()); });
+
+		fructose_assert_eq(0, bhf::ads::AddLocalRoute(netId,
+							      server.address));
+		const long port = AdsPortOpenEx();
+		const AmsAddr addr{ netId, AMSPORT_R0_PLC_TC3 };
+		AdsNotificationAttrib attrib{};
+		attrib.cbLength = sizeof(uint32_t);
+		attrib.nTransMode = ADSTRANS_SERVERONCHA;
+		attrib.nCycleTime = 1000000;
+		uint32_t first = 0;
+		uint32_t second = 0;
+		fructose_assert_eq(0, AdsSyncAddDeviceNotificationReqEx(
+					      port, &addr, 0x4020, 0, &attrib,
+					      &IgnoreNotification, 0, &first));
+		fructose_assert_eq(0, AdsSyncAddDeviceNotificationReqEx(
+					      port, &addr, 0x4020, 4, &attrib,
+					      &IgnoreNotification, 0, &second));
+		fructose_assert(first != second);
+
+		bhf::ads::DelLocalRoute(netId);
+		peer.join();
+
+		fructose_assert_eq(
+			GLOBALERR_MISSING_ROUTE,
+			AdsSyncDelDeviceNotificationReqEx(port, &addr, first));
+		fructose_assert_eq(0, AdsPortCloseEx(port));
+	}
+
 	/** When we close a connection, we wait until the peer has seen that
 	 * and closed its side, too.
 	 */
@@ -2355,6 +2439,9 @@ int main()
 	amsConnectionTest.add_test(
 		"testPeerClosedInResponseFailsRequest",
 		&TestAmsConnection::testPeerClosedInResponseFailsRequest);
+	amsConnectionTest.add_test(
+		"testDelRouteBeforeNotifications",
+		&TestAmsConnection::testDelRouteBeforeNotifications);
 	amsConnectionTest.add_test("testCloseWaitsForPeer",
 				   &TestAmsConnection::testCloseWaitsForPeer);
 	amsConnectionTest.add_test(
