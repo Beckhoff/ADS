@@ -30,6 +30,7 @@
 #include <cstring>
 #include <fstream>
 #include <functional>
+#include <future>
 #include <iostream>
 #include <limits>
 #include <memory>
@@ -831,6 +832,10 @@ struct TestAmsConnection : test_base<TestAmsConnection> {
 	TestAmsConnection(std::ostream &outstream)
 		: out(outstream)
 	{
+#if defined(SIGPIPE)
+		/** our fake peers write to testees, which might be gone */
+		std::signal(SIGPIPE, SIG_IGN);
+#endif
 	}
 
 	using LoopbackPort = TestTcpSocket::LoopbackPort;
@@ -1025,6 +1030,72 @@ struct TestAmsConnection : test_base<TestAmsConnection> {
 		fructose_assert_eq(
 			GLOBALERR_MISSING_ROUTE,
 			AdsSyncDelDeviceNotificationReqEx(port, &addr, first));
+		fructose_assert_eq(0, AdsPortCloseEx(port));
+	}
+
+	/** A request in flight keeps its connection. Deleting the route
+	 * meanwhile must neither destroy the connection under the request nor
+	 * fail it, the response still has to get through.
+	 */
+	void testDelRouteDuringRequest(const std::string &)
+	{
+		static const AmsNetId netId{ 127, 0, 0, 1, 103, 1 };
+		LoopbackPort server;
+		server.Listen(1);
+		std::promise<void> requested;
+		std::promise<void> deleted;
+		auto routeDeleted = deleted.get_future();
+
+		std::thread peer([&]() {
+			const SOCKET s = server.Accept();
+			uint8_t frame[sizeof(AmsTcpHeader) + sizeof(AoEHeader)];
+			LoopbackPort::Read(s, sizeof(frame), frame);
+			const AoEHeader request{ frame + sizeof(AmsTcpHeader) };
+			requested.set_value();
+			routeDeleted.wait();
+
+			// the result, the ADS state and the device state
+			const uint16_t payload[] = {
+				0, 0, bhf::ads::htole<uint16_t>(ADSSTATE_RUN), 0
+			};
+			const AoEHeader response{
+				request.sourceAddr(), request.sourcePort(),
+				request.targetAddr(), request.targetPort(),
+				request.cmdId(),      sizeof(payload),
+				request.invokeId()
+			};
+			const AmsTcpHeader tcpHeader{ sizeof(response) +
+						      sizeof(payload) };
+			send(s, reinterpret_cast<const char *>(&tcpHeader),
+			     static_cast<int>(sizeof(tcpHeader)), 0);
+			send(s, reinterpret_cast<const char *>(&response),
+			     static_cast<int>(sizeof(response)), 0);
+			send(s, reinterpret_cast<const char *>(payload),
+			     static_cast<int>(sizeof(payload)), 0);
+
+			// wait for the close of the testee
+			LoopbackPort::Read(s, 1);
+			closesocket(s);
+		});
+
+		fructose_assert_eq(0, bhf::ads::AddLocalRoute(netId,
+							      server.address));
+		const long port = AdsPortOpenEx();
+		const AmsAddr addr{ netId, AMSPORT_R0_PLC_TC3 };
+		uint16_t adsState = 0;
+		uint16_t devState = 0;
+		auto status = std::async(std::launch::async, [&]() {
+			return AdsSyncReadStateReqEx(port, &addr, &adsState,
+						     &devState);
+		});
+
+		requested.get_future().wait();
+		bhf::ads::DelLocalRoute(netId);
+		deleted.set_value();
+
+		fructose_assert_eq(0, status.get());
+		fructose_assert_eq(ADSSTATE_RUN, adsState);
+		peer.join();
 		fructose_assert_eq(0, AdsPortCloseEx(port));
 	}
 
@@ -2442,6 +2513,9 @@ int main()
 	amsConnectionTest.add_test(
 		"testDelRouteBeforeNotifications",
 		&TestAmsConnection::testDelRouteBeforeNotifications);
+	amsConnectionTest.add_test(
+		"testDelRouteDuringRequest",
+		&TestAmsConnection::testDelRouteDuringRequest);
 	amsConnectionTest.add_test("testCloseWaitsForPeer",
 				   &TestAmsConnection::testCloseWaitsForPeer);
 	amsConnectionTest.add_test(
