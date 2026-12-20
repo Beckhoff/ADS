@@ -6,7 +6,11 @@
 #include "AdsDevice.h"
 #include "AdsException.h"
 #include "AdsLib.h"
+#include "Log.h"
+#include <cstdio>
 #include <limits>
+#include <map>
+#include <mutex>
 #include <utility>
 
 static AmsNetId *AddRoute(AmsNetId ams, const bhf::ads::GatewayConfig &gw)
@@ -20,6 +24,71 @@ static AmsNetId *AddRoute(AmsNetId ams, const bhf::ads::GatewayConfig &gw)
 
 namespace
 {
+struct Callback {
+	explicit Callback(AdsNotificationCallback callback)
+		: function(std::move(callback))
+	{
+	}
+
+	/** held while the function runs, recursive, so the function can delete
+	 * its own notification
+	 */
+	std::recursive_mutex mutex;
+	bool deleted = false;
+	const AdsNotificationCallback function;
+};
+
+/** Callbacks by the hUser we registered them with */
+struct Callbacks {
+	std::mutex mutex;
+	std::map<uint32_t, std::shared_ptr<Callback> > map;
+	uint32_t next = 0;
+};
+
+Callbacks &GetCallbacks()
+{
+	/** Never destroyed, as notifications keep coming until the router is
+	 * destroyed, which can happen after our statics are.
+	 */
+	static auto *const callbacks = new Callbacks;
+	return *callbacks;
+}
+
+uint32_t AddCallback(AdsNotificationCallback callback)
+{
+	const auto shared = std::make_shared<Callback>(std::move(callback));
+	auto &callbacks = GetCallbacks();
+	std::lock_guard<std::mutex> lock(callbacks.mutex);
+	/** once next wrapped around, skip those still in use */
+	while (!callbacks.map.emplace(callbacks.next, shared).second) {
+		++callbacks.next;
+	}
+	return callbacks.next++;
+}
+
+void DeleteCallback(uint32_t hUser)
+{
+	/** destroyed after the locks are released, as its captures might
+	 * delete notifications, too
+	 */
+	std::shared_ptr<Callback> callback;
+	{
+		auto &callbacks = GetCallbacks();
+		std::lock_guard<std::mutex> lock(callbacks.mutex);
+		const auto it = callbacks.map.find(hUser);
+		if (it == callbacks.map.end()) {
+			return;
+		}
+		callback = std::move(it->second);
+		callbacks.map.erase(it);
+	}
+	/** wait for a running callback, it might use what our caller deletes
+	 * next
+	 */
+	std::lock_guard<std::recursive_mutex> lock(callback->mutex);
+	callback->deleted = true;
+}
+
 AdsHandle RegisterNotification(const AdsDevice &device, uint32_t indexGroup,
 			       uint32_t indexOffset,
 			       const AdsNotificationAttrib &attributes,
@@ -39,6 +108,45 @@ AdsHandle RegisterNotification(const AdsDevice &device, uint32_t indexGroup,
 	}
 	// The C API already returned the handle in host byte order.
 	return { handle.release(), std::move(deleter) };
+}
+
+/** TcAdsDll declares PAdsNotificationFuncEx without const and with its own
+ * calling convention
+ */
+#if defined(USE_TWINCAT_ROUTER)
+void TCADSDLL_API OnNotification(ADS_CONST AmsAddr *pAddr,
+				 AdsNotificationHeader *pNotification,
+				 ads_ui32 hUser) noexcept
+#else
+void OnNotification(const AmsAddr *pAddr,
+		    const AdsNotificationHeader *pNotification,
+		    uint32_t hUser) noexcept
+#endif
+try {
+	std::shared_ptr<Callback> callback;
+	{
+		auto &callbacks = GetCallbacks();
+		std::lock_guard<std::mutex> lock(callbacks.mutex);
+		const auto it = callbacks.map.find(hUser);
+		if (it == callbacks.map.end()) {
+			return;
+		}
+		callback = it->second;
+	}
+	// Do not hold the table lock while running user code.
+	try {
+		std::lock_guard<std::recursive_mutex> lock(callback->mutex);
+		if (!callback->deleted) {
+			callback->function(pAddr, pNotification);
+		}
+	} catch (const std::exception &e) {
+		LOG_ERROR("Notification callback failed: " << e.what());
+	} catch (...) {
+		LOG_ERROR("Notification callback failed");
+	}
+} catch (...) {
+	// Even logging an exception can allocate. Never unwind into TcAdsDll.
+	std::fputs("AdsLib: notification dispatch failed\n", stderr);
 }
 }
 
@@ -122,6 +230,31 @@ AdsDevice::GetHandle(const uint32_t indexGroup, const uint32_t indexOffset,
 		callback, hUser, { [this](uint32_t notification) {
 			return DeleteNotificationHandle(notification);
 		} });
+}
+
+AdsHandle
+AdsDevice::GetHandle(const uint32_t indexGroup, const uint32_t indexOffset,
+		     const AdsNotificationAttrib &notificationAttributes,
+		     AdsNotificationCallback callback) const
+{
+	if (!callback) {
+		throw AdsException(ADSERR_CLIENT_INVALIDPARM);
+	}
+	const auto hUser = AddCallback(std::move(callback));
+	try {
+		return RegisterNotification(
+			*this, indexGroup, indexOffset, notificationAttributes,
+			&OnNotification, hUser,
+			{ [this, hUser](uint32_t notification) {
+				const auto status =
+					DeleteNotificationHandle(notification);
+				DeleteCallback(hUser);
+				return status;
+			} });
+	} catch (...) {
+		DeleteCallback(hUser);
+		throw;
+	}
 }
 
 long AdsDevice::GetLocalPort() const

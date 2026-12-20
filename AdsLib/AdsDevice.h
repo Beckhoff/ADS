@@ -57,6 +57,20 @@ using AdsResource = std::unique_ptr<T, ResourceDeleter<T> >;
 
 using AdsHandle = AdsResource<uint32_t>;
 
+/**
+ * @brief Notification callback, which carries its own state, e.g. a lambda
+ * capturing it. A PAdsNotificationFuncEx gets its state through hUser, which
+ * is too small for a pointer on 64 bit systems.
+ *
+ * Deletion from another thread waits for a running callback. Keep captures
+ * alive until then and do not hold a lock that the callback needs.
+ * Standalone callbacks can delete their own notification. With TcAdsLib,
+ * issue synchronous requests on this port (including deletion) from a
+ * different thread: TcAdsDll needs the callback thread to receive the reply.
+ */
+using AdsNotificationCallback = std::function<void(
+	const AmsAddr *pAddr, const AdsNotificationHeader *pNotification)>;
+
 struct AdsDevice {
 	/**
 	 * @param[in] gw how to connect to the gateway, which routes to netId.
@@ -78,6 +92,11 @@ struct AdsDevice {
 			    const AdsNotificationAttrib &notificationAttributes,
 			    PAdsNotificationFuncEx callback,
 			    uint32_t hUser) const;
+
+	/** Get notification handle, for a callback with its own state */
+	AdsHandle GetHandle(uint32_t indexGroup, uint32_t indexOffset,
+			    const AdsNotificationAttrib &notificationAttributes,
+			    AdsNotificationCallback callback) const;
 
 	/** Get handle to access files */
 	AdsHandle OpenFile(const std::string &filename, uint32_t flags) const;

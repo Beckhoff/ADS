@@ -6,6 +6,7 @@
 #pragma once
 
 #include "AdsDevice.h"
+#include <utility>
 
 typedef void (*PAdsNotificationFuncExConst)(
 	const AmsAddr *pAddr, const AdsNotificationHeader *pNotification,
@@ -38,6 +39,16 @@ struct AdsNotification {
 	{
 	}
 
+	AdsNotification(const AdsDevice &route, const std::string &symbolName,
+			const AdsNotificationAttrib &notificationAttributes,
+			AdsNotificationCallback callback)
+		: m_Symbol(route.GetHandle(symbolName))
+		, m_Notification(route.GetHandle(
+			  ADSIGRP_SYM_VALBYHND, *m_Symbol,
+			  notificationAttributes, std::move(callback)))
+	{
+	}
+
 	AdsNotification(const AdsDevice &route, uint32_t indexGroup,
 			uint32_t indexOffset,
 			const AdsNotificationAttrib &notificationAttributes,
@@ -59,6 +70,17 @@ struct AdsNotification {
 			  indexGroup, indexOffset, notificationAttributes,
 			  reinterpret_cast<PAdsNotificationFuncEx>(callback),
 			  hUser))
+	{
+	}
+
+	AdsNotification(const AdsDevice &route, uint32_t indexGroup,
+			uint32_t indexOffset,
+			const AdsNotificationAttrib &notificationAttributes,
+			AdsNotificationCallback callback)
+		: m_Symbol{ route.GetHandle(indexOffset) }
+		, m_Notification(route.GetHandle(indexGroup, indexOffset,
+						 notificationAttributes,
+						 std::move(callback)))
 	{
 	}
 
