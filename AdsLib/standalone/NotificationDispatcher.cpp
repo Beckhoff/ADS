@@ -5,29 +5,45 @@
 
 #include "NotificationDispatcher.h"
 #include "Log.h"
-#include <future>
+#include <utility>
+
+struct NotificationDispatcher::Worker {
+	RingBuffer ring{ 4 * 1024 * 1024 };
+	std::map<uint32_t, std::shared_ptr<Notification> > notifications;
+	std::recursive_mutex mutex;
+	Semaphore sem;
+	std::atomic<bool> stopExecution{ false };
+
+	std::shared_ptr<Notification> Find(uint32_t hNotify);
+	void Run();
+};
 
 NotificationDispatcher::NotificationDispatcher(
 	DeleteNotificationCallback callback)
-	: ring(4 * 1024 * 1024)
-	, deleteNotification(callback)
-	, stopExecution(false)
-	, thread(&NotificationDispatcher::Run, this)
+	: worker(std::make_shared<Worker>())
+	, ring(worker->ring)
+	, deleteNotification(std::move(callback))
+	, thread(&Worker::Run, worker)
 {
 }
 
 NotificationDispatcher::~NotificationDispatcher()
 {
-	stopExecution = true;
-	sem.release();
-	thread.join();
+	worker->stopExecution = true;
+	worker->sem.release();
+	if (thread.get_id() == std::this_thread::get_id()) {
+		// The callback released the last owner. Run() still owns its state.
+		thread.detach();
+	} else {
+		thread.join();
+	}
 }
 
 void NotificationDispatcher::Emplace(uint32_t hNotify,
 				     std::shared_ptr<Notification> notification)
 {
-	std::lock_guard<std::recursive_mutex> lock(mutex);
-	notifications.emplace(hNotify, notification);
+	std::lock_guard<std::recursive_mutex> lock(worker->mutex);
+	worker->notifications.emplace(hNotify, std::move(notification));
 }
 
 long NotificationDispatcher::Erase(uint32_t hNotify, uint32_t tmms)
@@ -39,8 +55,8 @@ long NotificationDispatcher::Erase(uint32_t hNotify, uint32_t tmms)
 			status = deleteNotification(hNotify, tmms);
 		}
 	}
-	std::lock_guard<std::recursive_mutex> lock(mutex);
-	notifications.erase(hNotify);
+	std::lock_guard<std::recursive_mutex> lock(worker->mutex);
+	worker->notifications.erase(hNotify);
 	return status;
 }
 
@@ -50,7 +66,8 @@ void NotificationDispatcher::Detach()
 	deleteNotification = nullptr;
 }
 
-std::shared_ptr<Notification> NotificationDispatcher::Find(uint32_t hNotify)
+std::shared_ptr<Notification>
+NotificationDispatcher::Worker::Find(uint32_t hNotify)
 {
 	std::lock_guard<std::recursive_mutex> lock(mutex);
 	auto it = notifications.find(hNotify);
@@ -62,10 +79,16 @@ std::shared_ptr<Notification> NotificationDispatcher::Find(uint32_t hNotify)
 
 void NotificationDispatcher::Notify()
 {
-	sem.release();
+	worker->sem.release();
 }
 
 void NotificationDispatcher::Run()
+{
+	const auto keepAlive = worker;
+	keepAlive->Run();
+}
+
+void NotificationDispatcher::Worker::Run()
 {
 	for (;;) {
 		sem.acquire();
@@ -191,6 +214,9 @@ void NotificationDispatcher::Run()
 					} catch (...) {
 						LOG_ERROR(
 							"Notification callback failed");
+					}
+					if (stopExecution) {
+						return;
 					}
 				} else {
 					LOG_WARN("Unhandled Notification: 0x"

@@ -18,6 +18,11 @@ using DeleteNotificationCallback =
 	std::function<long(uint32_t hNotify, uint32_t tmms)>;
 
 struct NotificationDispatcher {
+    private:
+	struct Worker;
+	const std::shared_ptr<Worker> worker;
+
+    public:
 	NotificationDispatcher(DeleteNotificationCallback callback);
 	~NotificationDispatcher();
 	void Emplace(uint32_t hNotify,
@@ -32,17 +37,11 @@ struct NotificationDispatcher {
 	void Notify();
 	void Run();
 
-	RingBuffer ring;
+	RingBuffer &ring;
 
     private:
 	DeleteNotificationCallback deleteNotification;
 	std::mutex deleteMutex;
-	std::map<uint32_t, std::shared_ptr<Notification> > notifications;
-	std::recursive_mutex mutex;
-	Semaphore sem;
-	std::atomic<bool> stopExecution;
 	std::thread thread;
-
-	std::shared_ptr<Notification> Find(uint32_t hNotify);
 };
 using SharedDispatcher = std::shared_ptr<NotificationDispatcher>;

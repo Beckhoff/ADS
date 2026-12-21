@@ -4,6 +4,7 @@
  */
 
 #include "AmsPort.h"
+#include <utility>
 
 namespace std
 {
@@ -40,10 +41,13 @@ void AmsPort::Close()
 
 long AmsPort::DelNotification(const AmsAddr ams, uint32_t hNotify)
 {
+	// Release the port lock before joining a detached connection's dispatcher.
+	SharedDispatcher released;
 	std::lock_guard<std::mutex> lock(mutex);
 	auto it = dispatcherList.find({ ams, hNotify });
 	if (it != dispatcherList.end()) {
 		const auto status = it->second->Erase(hNotify, tmms);
+		released = std::move(it->second);
 		dispatcherList.erase(it);
 		return status;
 	}
