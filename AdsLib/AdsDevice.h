@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <utility>
 
 /**
  * @brief Maximum size for device name.
@@ -35,10 +36,12 @@ struct AdsDeviceState {
 };
 
 template <class T> struct ResourceDeleter {
-	ResourceDeleter(const std::function<long(T)> func)
-		: FreeResource(func)
+	ResourceDeleter(std::function<long(T)> func)
+		: FreeResource(std::move(func))
 	{
 	}
+	ResourceDeleter(const ResourceDeleter &) = default;
+	ResourceDeleter(ResourceDeleter &&) noexcept = default;
 
 	void operator()(T *resource) noexcept
 	{
@@ -47,7 +50,7 @@ template <class T> struct ResourceDeleter {
 	}
 
     private:
-	const std::function<long(T)> FreeResource;
+	std::function<long(T)> FreeResource;
 };
 template <typename T>
 using AdsResource = std::unique_ptr<T, ResourceDeleter<T> >;

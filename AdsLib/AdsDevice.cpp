@@ -7,6 +7,7 @@
 #include "AdsException.h"
 #include "AdsLib.h"
 #include <limits>
+#include <utility>
 
 static AmsNetId *AddRoute(AmsNetId ams, const bhf::ads::GatewayConfig &gw)
 {
@@ -15,6 +16,30 @@ static AmsNetId *AddRoute(AmsNetId ams, const bhf::ads::GatewayConfig &gw)
 		throw AdsException(error);
 	}
 	return new AmsNetId{ ams };
+}
+
+namespace
+{
+AdsHandle RegisterNotification(const AdsDevice &device, uint32_t indexGroup,
+			       uint32_t indexOffset,
+			       const AdsNotificationAttrib &attributes,
+			       PAdsNotificationFuncEx callback, uint32_t hUser,
+			       ResourceDeleter<uint32_t> deleter)
+{
+	// Allocate the handle and its deleter before the backend can call us.
+	auto handle = std::make_unique<uint32_t>();
+	const auto error = AdsSyncAddDeviceNotificationReqEx(
+		device.GetLocalPort(), &device.m_Addr, indexGroup, indexOffset,
+		&attributes, callback, hUser, handle.get());
+	if (error) {
+		throw AdsException(error);
+	}
+	if (!*handle) {
+		throw AdsException(ADSERR_DEVICE_INVALIDDATA);
+	}
+	// The C API already returned the handle in host byte order.
+	return { handle.release(), std::move(deleter) };
+}
 }
 
 AdsDevice::AdsDevice(const bhf::ads::GatewayConfig &gw, AmsNetId netId,
@@ -92,16 +117,11 @@ AdsDevice::GetHandle(const uint32_t indexGroup, const uint32_t indexOffset,
 		     PAdsNotificationFuncEx callback,
 		     const uint32_t hUser) const
 {
-	uint32_t handle = 0;
-	auto error = AdsSyncAddDeviceNotificationReqEx(
-		*m_LocalPort, &m_Addr, indexGroup, indexOffset,
-		&notificationAttributes, callback, hUser, &handle);
-	if (error || !handle) {
-		throw AdsException(error);
-	}
-	return { new uint32_t{ handle },
-		 { std::bind(&AdsDevice::DeleteNotificationHandle, this,
-			     std::placeholders::_1) } };
+	return RegisterNotification(
+		*this, indexGroup, indexOffset, notificationAttributes,
+		callback, hUser, { [this](uint32_t notification) {
+			return DeleteNotificationHandle(notification);
+		} });
 }
 
 long AdsDevice::GetLocalPort() const
