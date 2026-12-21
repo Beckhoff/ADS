@@ -99,7 +99,6 @@ AdsDevice::GetHandle(const uint32_t indexGroup, const uint32_t indexOffset,
 	if (error || !handle) {
 		throw AdsException(error);
 	}
-	handle = bhf::ads::letoh(handle);
 	return { new uint32_t{ handle },
 		 { std::bind(&AdsDevice::DeleteNotificationHandle, this,
 			     std::placeholders::_1) } };
