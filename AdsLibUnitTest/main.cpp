@@ -976,14 +976,28 @@ struct TestAmsConnection : test_base<TestAmsConnection> {
 	/** play a peer, which adds and deletes notifications, until we close
 	 * the connection
 	 */
-	static void AnswerNotifications(SOCKET peer)
+	static void
+	AnswerNotifications(SOCKET peer,
+			    std::promise<uint32_t> *deleted = nullptr)
 	{
 		uint32_t nextHandle = 1;
 		uint8_t frame[sizeof(AmsTcpHeader) + sizeof(AoEHeader)];
 		while (sizeof(frame) ==
 		       LoopbackPort::Read(peer, sizeof(frame), frame)) {
 			const AoEHeader request{ frame + sizeof(AmsTcpHeader) };
-			LoopbackPort::Read(peer, request.length());
+			uint32_t handle = 0;
+			const bool isDelete =
+				request.cmdId() ==
+					AoEHeader::DEL_DEVICE_NOTIFICATION &&
+				request.length() == sizeof(handle);
+			auto data =
+				isDelete ?
+					reinterpret_cast<uint8_t *>(&handle) :
+					nullptr;
+			if (LoopbackPort::Read(peer, request.length(), data) !=
+			    request.length()) {
+				break;
+			}
 
 			// the result and for a new notification its handle
 			const uint32_t payload[] = { 0, bhf::ads::htole(
@@ -1008,8 +1022,11 @@ struct TestAmsConnection : test_base<TestAmsConnection> {
 			     static_cast<int>(sizeof(response)), 0);
 			send(peer, reinterpret_cast<const char *>(payload),
 			     static_cast<int>(length), 0);
+			if (isDelete && deleted) {
+				deleted->set_value(bhf::ads::letoh(handle));
+				deleted = nullptr;
+			}
 		}
-		closesocket(peer);
 	}
 
 	static void IgnoreNotification(const AmsAddr *,
@@ -1027,8 +1044,11 @@ struct TestAmsConnection : test_base<TestAmsConnection> {
 		static const AmsNetId netId{ 127, 0, 0, 1, 102, 1 };
 		LoopbackPort server;
 		server.Listen(1);
-		std::thread peer(
-			[&]() { AnswerNotifications(server.Accept()); });
+		std::thread peer([&]() {
+			const SOCKET s = server.Accept();
+			AnswerNotifications(s);
+			closesocket(s);
+		});
 
 		fructose_assert_eq(0, bhf::ads::AddLocalRoute(netId,
 							      server.address));
@@ -1301,6 +1321,74 @@ struct TestAmsRouter : test_base<TestAmsRouter> {
 					       1000 };
 		}
 		peer.join();
+	}
+};
+
+struct TestAdsNotification : test_base<TestAdsNotification> {
+	using LoopbackPort = TestTcpSocket::LoopbackPort;
+
+	static AdsNotificationAttrib Attrib()
+	{
+		AdsNotificationAttrib attrib{};
+		attrib.cbLength = sizeof(uint32_t);
+		attrib.nTransMode = ADSTRANS_SERVERONCHA;
+		attrib.nCycleTime = 1000000;
+		return attrib;
+	}
+
+	struct Listener : LoopbackPort {
+		Listener()
+		{
+			Listen(1);
+		}
+	};
+
+	struct Peer {
+		explicit Peer(AmsNetId netId)
+			: device(listener.address, netId, AMSPORT_R0_PLC_TC3)
+			, socket(listener.Accept())
+			, thread([this]() {
+				TestAmsConnection::AnswerNotifications(
+					socket, &deleted);
+				shutdown(socket, SHUT_WR);
+			})
+		{
+		}
+		~Peer()
+		{
+			shutdown(socket, SHUT_RDWR);
+			thread.join();
+			closesocket(socket);
+		}
+
+		Listener listener;
+		AdsDevice device;
+		SOCKET socket;
+		std::promise<uint32_t> deleted;
+		std::thread thread;
+	};
+
+	/** the value a callback passed on, 0 if it didn't within 2 seconds */
+	static uint32_t Await(std::future<uint32_t> value)
+	{
+		if (std::future_status::ready !=
+		    value.wait_for(std::chrono::seconds(2))) {
+			return 0;
+		}
+		return value.get();
+	}
+
+	void testPointerCallbackKeepsHandle(const std::string &)
+	{
+		static const AmsNetId netId{ 127, 0, 0, 1, 108, 1 };
+		Peer peer{ netId };
+		{
+			const auto handle = peer.device.GetHandle(
+				0x4020, 0, Attrib(),
+				&TestAmsConnection::IgnoreNotification, 0);
+			fructose_assert_eq(1U, *handle);
+		}
+		fructose_assert_eq(1U, Await(peer.deleted.get_future()));
 	}
 };
 
@@ -2679,6 +2767,12 @@ int main()
 	amsRouterTest.add_test("testAddRouteReconnects",
 			       &TestAmsRouter::testAddRouteReconnects);
 	failedTests += amsRouterTest.run();
+
+	TestAdsNotification adsNotificationTest;
+	adsNotificationTest.add_test(
+		"testPointerCallbackKeepsHandle",
+		&TestAdsNotification::testPointerCallbackKeepsHandle);
+	failedTests += adsNotificationTest.run();
 
 	TestFrame frameTest(errorstream);
 	frameTest.add_test("testPopBeyondEnd", &TestFrame::testPopBeyondEnd);
