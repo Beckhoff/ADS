@@ -21,6 +21,7 @@
 // Helper: convert a Windows FILETIME (100-ns ticks since 1601-01-01) to a
 // human-readable UTC date/time string "YYYY-MM-DD HH:MM:SS.mmm UTC".
 // ---------------------------------------------------------------------------
+[[maybe_unused]]
 static std::string FormatFiletime(uint64_t filetime)
 {
     // Offset between Windows epoch (1601-01-01) and Unix epoch (1970-01-01)
@@ -53,6 +54,7 @@ static std::string FormatFiletime(uint64_t filetime)
 // ---------------------------------------------------------------------------
 // Helper: map TcEventSeverity to a short string label.
 // ---------------------------------------------------------------------------
+[[maybe_unused]]
 static const char *SeverityToString(uint16_t severity)
 {
     using S = bhf::ads::TcEventSeverity;
@@ -69,6 +71,7 @@ static const char *SeverityToString(uint16_t severity)
 // ---------------------------------------------------------------------------
 // Helper: map EventTypeEnum to a short string label.
 // ---------------------------------------------------------------------------
+[[maybe_unused]]
 static const char *EventTypeToString(uint16_t eventType)
 {
     using T = bhf::ads::EventTypeEnum;
