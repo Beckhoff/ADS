@@ -17,74 +17,6 @@
 #include <sstream>
 #include <vector>
 
-// ---------------------------------------------------------------------------
-// Helper: convert a Windows FILETIME (100-ns ticks since 1601-01-01) to a
-// human-readable UTC date/time string "YYYY-MM-DD HH:MM:SS.mmm UTC".
-// ---------------------------------------------------------------------------
-[[maybe_unused]]
-static std::string FormatFiletime(uint64_t filetime)
-{
-    // Offset between Windows epoch (1601-01-01) and Unix epoch (1970-01-01)
-    // in 100-ns intervals.
-    static constexpr uint64_t EPOCH_DIFF_100NS = 116444736000000000ULL;
-
-    if (filetime < EPOCH_DIFF_100NS) {
-        return "<invalid timestamp>";
-    }
-
-    const uint64_t unixNs100 = filetime - EPOCH_DIFF_100NS;
-    const time_t   seconds   = static_cast<time_t>(unixNs100 / 10000000ULL);
-    const uint32_t millis    = static_cast<uint32_t>((unixNs100 / 10000ULL) % 1000ULL);
-
-    struct tm utcTm {};
-#if defined(_WIN32)
-    gmtime_s(&utcTm, &seconds);
-#else
-    gmtime_r(&seconds, &utcTm);
-#endif
-
-    char buf[32];
-    std::strftime(buf, sizeof(buf), "%Y-%m-%d %H:%M:%S", &utcTm);
-
-    std::ostringstream oss;
-    oss << buf << '.' << std::setfill('0') << std::setw(3) << millis << " UTC";
-    return oss.str();
-}
-
-// ---------------------------------------------------------------------------
-// Helper: map TcEventSeverity to a short string label.
-// ---------------------------------------------------------------------------
-[[maybe_unused]]
-static const char *SeverityToString(uint16_t severity)
-{
-    using S = bhf::ads::TcEventSeverity;
-    switch (static_cast<S>(severity)) {
-        case S::Verbose:  return "VERBOSE";
-        case S::Info:     return "INFO";
-        case S::Warning:  return "WARNING";
-        case S::Error:    return "ERROR";
-        case S::Critical: return "CRITICAL";
-        default:          return "UNKNOWN";
-    }
-}
-
-// ---------------------------------------------------------------------------
-// Helper: map EventTypeEnum to a short string label.
-// ---------------------------------------------------------------------------
-[[maybe_unused]]
-static const char *EventTypeToString(uint16_t eventType)
-{
-    using T = bhf::ads::EventTypeEnum;
-    switch (static_cast<T>(eventType)) {
-        case T::Message: return "Message";
-        case T::Alarm:   return "Alarm";
-        default:         return "Unknown";
-    }
-}
-
-// ---------------------------------------------------------------------------
-// AMS port of the TwinCAT EventLogger Publisher V2.
-// ---------------------------------------------------------------------------
 static constexpr uint16_t AMSPORT_EVENTLOGGER_PUBLISHER_V2 = 132;
 
 // ---------------------------------------------------------------------------
@@ -437,10 +369,61 @@ namespace bhf
 {
 namespace ads
 {
+[[maybe_unused]]
+std::string FormatFiletime(uint64_t filetime)
+{
+    // Offset between Windows epoch (1601-01-01) and Unix epoch (1970-01-01)
+    // in 100-ns intervals.
+    static constexpr uint64_t EPOCH_DIFF_100NS = 116444736000000000ULL;
 
-// ---------------------------------------------------------------------------
-// EventLoggerAccess – constructor
-// ---------------------------------------------------------------------------
+    if (filetime < EPOCH_DIFF_100NS) {
+        return "<invalid timestamp>";
+    }
+
+    const uint64_t unixNs100 = filetime - EPOCH_DIFF_100NS;
+    const time_t   seconds   = static_cast<time_t>(unixNs100 / 10000000ULL);
+    const uint32_t millis    = static_cast<uint32_t>((unixNs100 / 10000ULL) % 1000ULL);
+
+    struct tm utcTm {};
+#if defined(_WIN32)
+    gmtime_s(&utcTm, &seconds);
+#else
+    gmtime_r(&seconds, &utcTm);
+#endif
+
+    char buf[32];
+    std::strftime(buf, sizeof(buf), "%Y-%m-%d %H:%M:%S", &utcTm);
+
+    std::ostringstream oss;
+    oss << buf << '.' << std::setfill('0') << std::setw(3) << millis << " UTC";
+    return oss.str();
+}
+
+[[maybe_unused]]
+std::string SeverityToString(uint16_t severity)
+{
+    using S = bhf::ads::TcEventSeverity;
+    switch (static_cast<S>(severity)) {
+        case S::Verbose:  return "VERBOSE";
+        case S::Info:     return "INFO";
+        case S::Warning:  return "WARNING";
+        case S::Error:    return "ERROR";
+        case S::Critical: return "CRITICAL";
+        default:          return "UNKNOWN";
+    }
+}
+
+[[maybe_unused]]
+std::string EventTypeToString(uint16_t eventType)
+{
+    using T = bhf::ads::EventTypeEnum;
+    switch (static_cast<T>(eventType)) {
+        case T::Message: return "Message";
+        case T::Alarm:   return "Alarm";
+        default:         return "Unknown";
+    }
+}
+
 EventLoggerAccess::EventLoggerAccess(const std::string &gw,
                                      const AmsNetId     netId,
                                      const uint16_t     port)
@@ -460,9 +443,6 @@ EventLoggerAccess::EventLoggerAccess(const std::string &gw,
 {
 }
 
-// ---------------------------------------------------------------------------
-// EventLoggerAccess – destructor
-// ---------------------------------------------------------------------------
 EventLoggerAccess::~EventLoggerAccess()
 {
     if (m_Subscribed) {
@@ -470,17 +450,11 @@ EventLoggerAccess::~EventLoggerAccess()
     }
 }
 
-// ---------------------------------------------------------------------------
-// EventLoggerAccess::SetCallback
-// ---------------------------------------------------------------------------
 void EventLoggerAccess::SetCallback(EventCallback callback)
 {
     m_Callback = std::move(callback);
 }
 
-// ---------------------------------------------------------------------------
-// EventLoggerAccess::Subscribe
-// ---------------------------------------------------------------------------
 long EventLoggerAccess::Subscribe()
 {
     if (m_NotificationHandle)
@@ -528,9 +502,6 @@ long EventLoggerAccess::Subscribe()
     }
 }
 
-// ---------------------------------------------------------------------------
-// EventLoggerAccess::Unsubscribe
-// ---------------------------------------------------------------------------
 void EventLoggerAccess::Unsubscribe()
 {
     if (m_NotificationHandle == nullptr && m_CallbackId == 0) {
@@ -548,9 +519,6 @@ void EventLoggerAccess::Unsubscribe()
     m_Subscribed = false;
 }
 
-// ---------------------------------------------------------------------------
-// EventLoggerAccess::NotificationCallback  (static)
-// ---------------------------------------------------------------------------
 void EventLoggerAccess::NotificationCallback(
     const AmsAddr               * /*pAddr*/,
     const AdsNotificationHeader *pNotification,
@@ -592,9 +560,6 @@ void EventLoggerAccess::HandleNotification(const AdsNotificationHeader* pNotific
     ParseSingleEventRecord(raw, size, pNotification->nTimeStamp);
 }
 
-// ---------------------------------------------------------------------------
-// EventLoggerAccess::ReadBacklog
-// ---------------------------------------------------------------------------
 void EventLoggerAccess::ReadBacklog()
 {
     // The ReadWrite(0xC8, 0x02) expects a fixed 16-byte header structure
@@ -980,9 +945,6 @@ void EventLoggerAccess::ParseBacklogBuffer(const uint8_t* raw, uint32_t totalByt
     }
 }
 
-// ---------------------------------------------------------------------------
-// EventLoggerAccess::ParseEventBuffer
-// ---------------------------------------------------------------------------
 void EventLoggerAccess::ParseEventBuffer(const uint8_t *raw, uint32_t remaining)
 {
     if (!m_Callback || raw == nullptr) {

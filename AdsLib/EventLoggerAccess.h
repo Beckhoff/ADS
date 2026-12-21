@@ -54,6 +54,29 @@ enum class EventTypeEnum : uint16_t {
 };
 
 /**
+ * @brief Converts a Windows FILETIME (100-ns ticks since 1601-01-01) to a
+ * human-readable UTC date/time string "YYYY-MM-DD HH:MM:SS.mmm UTC".
+ * @param filetime Windows FILETIME value.
+ * @return Formatted UTC date/time string, or "<invalid timestamp>" if the
+ *         input is before the Unix epoch (1970-01-01).
+ */
+std::string FormatFiletime(uint64_t filetime);
+
+/**
+ * @brief Converts a severity level to a human-readable string.
+ * @param severity The severity level.
+ * @return The corresponding string.
+ */
+std::string SeverityToString(uint16_t severity);
+
+/**
+ * @brief Converts an event type to a human-readable string.
+ * @param eventType The event type.
+ * @return The corresponding string.
+ */
+std::string EventTypeToString(uint16_t eventType);
+
+/**
  * @brief Wire-format of a single event entry as delivered in an ADS notification
  *        from the TwinCAT EventLogger Publisher V2 (AMS port 132).
  *
@@ -145,6 +168,7 @@ struct EventLoggerAccess {
     using EventCallback = std::function<void(const TcEventEntry&, const std::string&, const std::string&)>;
 
     /**
+     * @brief Constructs an EventLoggerAccess instance.
      * @param gw      IP address (or hostname) used to reach the target AMS
      *                router (the gateway).
      * @param netId   AmsNetId of the TwinCAT system that hosts the EventLogger.
@@ -163,16 +187,26 @@ struct EventLoggerAccess {
     EventLoggerAccess(const EventLoggerAccess&) = delete;
     EventLoggerAccess& operator=(const EventLoggerAccess&) = delete;
 
-    /// <summary>Sets the callback invoked for each parsed event.</summary>
+    /**
+     * @brief Sets the callback invoked for each parsed event.
+     * @param callback The callback function to invoke for each parsed event.
+     */
     void SetCallback(EventCallback callback);
 
-    /// <summary>Subscribes to EventLogger notifications. Non-blocking.</summary>
+    /**
+     * @brief Subscribes to EventLogger notifications. Non-blocking.
+     * @return ADS error code (ADSERR_NOERR on success).
+     */
     long Subscribe();
 
-    /// <summary>Reads and dispatches buffered events that accumulated before subscription.</summary>
+    /**
+     * @brief Reads and dispatches buffered events that accumulated before subscription.
+     */
     void ReadBacklog();
 
-    /// <summary>Unsubscribes from EventLogger notifications.</summary>
+    /**
+     * @brief Unsubscribes from EventLogger notifications.
+     */
     void Unsubscribe();
 
   private:
