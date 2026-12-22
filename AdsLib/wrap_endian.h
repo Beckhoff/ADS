@@ -5,33 +5,31 @@
 
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 
 namespace bhf
 {
 namespace ads
 {
-#if defined(__BYTE_ORDER__) && (__BYTE_ORDER__ == __ORDER_BIG_ENDIAN__)
+/** Read a little-endian scalar from sizeof(T) possibly unaligned bytes. */
 template <class T> inline T letoh(const void *buffer)
 {
-	const auto bytes = reinterpret_cast<const uint8_t *>(buffer);
-	T result = 0;
-	for (size_t i = 0; i < sizeof(T); ++i) {
-		result += (bytes[i] << (8 * i));
-	}
+	T result;
+	std::memcpy(&result, buffer, sizeof(result));
+#if defined(__BYTE_ORDER__) && (__BYTE_ORDER__ == __ORDER_BIG_ENDIAN__)
+	auto bytes = reinterpret_cast<unsigned char *>(&result);
+	std::reverse(bytes, bytes + sizeof(result));
+#endif
 	return result;
 }
-#else
-template <class T> inline T letoh(const void *buffer)
-{
-	return *reinterpret_cast<const T *>(buffer);
-}
-#endif
 
-template <class T> inline T letoh(const T &value)
+/** A packed field may not be aligned enough to bind to a reference. */
+template <class T> inline T letoh(const T value)
 {
-	return letoh<T>(reinterpret_cast<const uint8_t *>(&value));
+	return letoh<T>(static_cast<const void *>(&value));
 }
 
 template <class T> T htole(const T value)
