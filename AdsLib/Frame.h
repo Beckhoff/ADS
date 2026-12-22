@@ -6,6 +6,7 @@
 #pragma once
 
 #include "wrap_endian.h"
+#include <cstring>
 #include <memory>
 
 struct Frame {
@@ -69,7 +70,7 @@ struct Frame {
 	{
 		T value{};
 		if (sizeof(value) <= size()) {
-			value = *reinterpret_cast<T *>(m_Pos);
+			std::memcpy(&value, m_Pos, sizeof(value));
 		}
 		remove(sizeof(T));
 		return value;
