@@ -13,6 +13,7 @@
 #include "NotificationDispatcher.h"
 #include "RingBuffer.h"
 #include "SymbolAccess.h"
+#include "wrap_endian.h"
 #if defined(BHF_ADS_TLS)
 #include "TlsSocket.h"
 
@@ -340,6 +341,39 @@ struct TestSymbolEntry : test_base<TestSymbolEntry> {
 		fructose_assert(onlyType.second.name.empty());
 		fructose_assert(onlyType.second.typeName == "x");
 		fructose_assert(onlyType.second.comment.empty());
+	}
+};
+
+struct TestEndian : test_base<TestEndian> {
+	void testLreal(const std::string &)
+	{
+		// The ADS LREAL -1.5 in little-endian IEEE 754 format.
+		const uint8_t bytes[] = { 0, 0, 0, 0, 0, 0, 0xf8, 0xbf };
+		const auto encoded = bhf::ads::htole(-1.5);
+		static_assert(sizeof(encoded) == sizeof(bytes), "LREAL size");
+		fructose_assert_eq(-1.5, bhf::ads::letoh<double>(bytes));
+		fructose_assert(!std::memcmp(&encoded, bytes, sizeof(encoded)));
+	}
+
+	void testPackedHeaderLength(const std::string &)
+	{
+		const uint8_t bytes[] = { 0, 0, 0x78, 0x56, 0x34, 0x12 };
+		// The four-byte length starts two bytes into this packed header.
+		alignas(uint32_t) const AmsTcpHeader header{ bytes };
+		fructose_assert_eq(0x12345678u, header.length());
+	}
+
+	void testUnalignedTimestamp(const std::string &)
+	{
+		alignas(uint64_t)
+			const uint8_t bytes[] = { 0,	0x21, 0x43, 0x65, 0x87,
+						  0xcd, 0xab, 0xdb, 0x01 };
+		const auto timestamp = UINT64_C(0x01dbabcd87654321);
+		const auto encoded = bhf::ads::htole(timestamp);
+		fructose_assert_eq(timestamp,
+				   bhf::ads::letoh<uint64_t>(bytes + 1));
+		fructose_assert(
+			!std::memcmp(&encoded, bytes + 1, sizeof(encoded)));
 	}
 };
 
@@ -2980,6 +3014,14 @@ int main()
 		"testPointerCallbackKeepsHandle",
 		&TestAdsNotification::testPointerCallbackKeepsHandle);
 	failedTests += adsNotificationTest.run();
+
+	TestEndian endianTest;
+	endianTest.add_test("testLreal", &TestEndian::testLreal);
+	endianTest.add_test("testPackedHeaderLength",
+			    &TestEndian::testPackedHeaderLength);
+	endianTest.add_test("testUnalignedTimestamp",
+			    &TestEndian::testUnalignedTimestamp);
+	failedTests += endianTest.run();
 
 	TestFrame frameTest(errorstream);
 	frameTest.add_test("testPopBeyondEnd", &TestFrame::testPopBeyondEnd);
