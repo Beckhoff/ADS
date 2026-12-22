@@ -415,6 +415,15 @@ struct TestFrame : test_base<TestFrame> {
 		fructose_assert(0 == testee.pop_letoh<uint32_t>());
 		fructose_assert(0 == testee.size());
 	}
+
+	void testPopUnaligned(const std::string &)
+	{
+		const uint8_t data[] = { 'x', 0x78, 0x56, 0x34, 0x12 };
+		Frame testee{ sizeof(data), data };
+		testee.remove(1);
+		fructose_assert_eq(0x12345678u, testee.pop_letoh<uint32_t>());
+		fructose_assert(0 == testee.size());
+	}
 };
 
 static size_t g_NumDispatched = 0;
@@ -3027,6 +3036,7 @@ int main()
 	frameTest.add_test("testPopBeyondEnd", &TestFrame::testPopBeyondEnd);
 	frameTest.add_test("testPopLargerThanFrame",
 			   &TestFrame::testPopLargerThanFrame);
+	frameTest.add_test("testPopUnaligned", &TestFrame::testPopUnaligned);
 	failedTests += frameTest.run();
 
 	TestRingBuffer ringBufferTest(errorstream);
