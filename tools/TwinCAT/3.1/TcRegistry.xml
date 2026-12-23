@@ -9,6 +9,7 @@
                                                 <Value Name="RunAsDevice" Type="DW">1</Value>
                                                 <Value Name="RTimeMode" Type="DW">5</Value>
                                                 <Value Name="AmsNetId" Type="BIN">C0A800E70101</Value>
+                                                <Value Name="SysStartupState" Type="DW">15</Value>
                                         </Key>
                                         <Key Name="3.1">
                                                 <Value Name="BootDir" Type="SZ">/etc/TwinCAT/3.1/Boot/</Value>

@@ -327,6 +327,11 @@ COMMANDS:
 		Wait up to two minutes for the reconfiguration to complete:
 		$ adstool 5.24.37.144.1.1 sysserv reconfig --timeout=120
 
+	sysserv startup-state [<state>]
+		Without an argument, print the configured TwinCAT startup state as a decimal number (default port 10000).
+		With one argument, set the state for the next OS startup: CONFIG (15), RUN (5) or STOP (6), by name or number.
+		Writing the setting does not change the current state or restart TwinCAT.
+
 	var [--type=<DATATYPE>] <variable name> [<value>]
 		Reads/Write from/to a given PLC variable.
 		If value is not set, a read operation will be executed. Otherwise 'value' will
@@ -641,9 +646,9 @@ int RunRTime(const AmsNetId netid, const uint16_t port,
 int RunSysServ(const AmsNetId netid, const uint16_t port,
 	       const bhf::ads::GatewayConfig &gw, bhf::Commandline &args)
 {
-	const auto command =
-		args.Pop<std::string>("sysserv command is missing (reconfig)");
-	auto device = bhf::ads::SysServAccess{ gw, netid, port };
+	const auto command = args.Pop<std::string>(
+		"sysserv command is missing (reconfig, startup-state)");
+	const auto device = bhf::ads::SysServAccess{ gw, netid, port };
 
 	if (!command.compare("reconfig")) {
 		bhf::ParameterList params = {
@@ -652,6 +657,30 @@ int RunSysServ(const AmsNetId netid, const uint16_t port,
 		args.Parse(params);
 		const auto timeout = params.Get<uint32_t>("--timeout", 30);
 		return device.Reconfig(timeout);
+	}
+	if (!command.compare("startup-state")) {
+		const char *const value = args.Pop<const char *>();
+		if (args.Pop<const char *>()) {
+			usage("sysserv startup-state takes at most one state");
+		}
+		if (!value) {
+			std::cout << std::dec << device.GetStartupState()
+				  << '\n';
+			return !std::cout.good();
+		}
+
+		const std::string name{ value };
+		ADSSTATE state;
+		if (!name.compare("CONFIG") || !name.compare("15")) {
+			state = ADSSTATE_CONFIG;
+		} else if (!name.compare("RUN") || !name.compare("5")) {
+			state = ADSSTATE_RUN;
+		} else if (!name.compare("STOP") || !name.compare("6")) {
+			state = ADSSTATE_STOP;
+		} else {
+			usage("startup state must be CONFIG (15), RUN (5) or STOP (6)");
+		}
+		return device.SetStartupState(state);
 	}
 
 	LOG_ERROR(__FUNCTION__ << "(): Unknown sysserv command '" << command

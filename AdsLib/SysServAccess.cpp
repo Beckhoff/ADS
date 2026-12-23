@@ -15,6 +15,9 @@ namespace bhf
 namespace ads
 {
 
+static constexpr uint32_t SYSTEMSERVICE_SYS_CONTROL = 220;
+static constexpr uint32_t SYS_CONTROL_STARTUPSTATE = 1;
+
 #pragma pack(push, 1)
 // Layout of TwinCAT's AdsSysServState. All multi-byte fields are transmitted in
 // little endian. We keep them exactly as received (hence the 'le' prefix) and
@@ -92,6 +95,23 @@ SysServAccess::SysServAccess(const GatewayConfig &gw, const AmsNetId netid,
 {
 }
 
+uint32_t SysServAccess::GetStartupState() const
+{
+	uint32_t leState;
+	uint32_t bytesRead = 0;
+	const auto status = device.ReadReqEx2(SYSTEMSERVICE_SYS_CONTROL,
+					      SYS_CONTROL_STARTUPSTATE,
+					      sizeof(leState), &leState,
+					      &bytesRead);
+	if (status) {
+		throw AdsException(status);
+	}
+	if (bytesRead != sizeof(leState)) {
+		throw AdsException(ADSERR_DEVICE_INVALIDDATA);
+	}
+	return letoh(leState);
+}
+
 long SysServAccess::Reconfig(const uint32_t timeout) const
 {
 	// Read the current restartCounter.
@@ -137,6 +157,18 @@ long SysServAccess::Reconfig(const uint32_t timeout) const
 		std::this_thread::sleep_for(std::chrono::seconds(1));
 	}
 	return ADSERR_DEVICE_TIMEOUT;
+}
+
+long SysServAccess::SetStartupState(const ADSSTATE state) const
+{
+	if (state != ADSSTATE_CONFIG && state != ADSSTATE_RUN &&
+	    state != ADSSTATE_STOP) {
+		return ADSERR_CLIENT_INVALIDPARM;
+	}
+	const auto leState = htole<uint32_t>(state);
+	return device.WriteReqEx(SYSTEMSERVICE_SYS_CONTROL,
+				 SYS_CONTROL_STARTUPSTATE, sizeof(leState),
+				 &leState);
 }
 }
 }

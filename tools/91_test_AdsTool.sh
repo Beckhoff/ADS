@@ -315,6 +315,17 @@ check_state() {
 }
 
 check_sysserv() {
+	# The ads-server registry sets CONFIG for the next boot.
+	local _startup_state
+	if ! _startup_state="$(check sysserv startup-state)"; then
+		printf 'check_sysserv(): read startup state failed\n' >&2
+		return 1
+	fi
+	if ! test "${_startup_state}" = '15'; then
+		printf 'check_sysserv(): startup state is "%s", expected CONFIG (15).\n' "${_startup_state}" >&2
+		return 1
+	fi
+
 	# reconfig waits until the target restarted into CONFIG, so a direct
 	# compare without retry must already report CONFIG.
 	check sysserv reconfig

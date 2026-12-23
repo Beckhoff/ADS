@@ -330,6 +330,14 @@ target has restarted into config mode, so a successful return reliably indicates
 completion. By default it waits up to 30 seconds, use --timeout to change that
 limit.
 
+sysserv startup-state [<state>]
+"""""""""""""""""""""""""""""""
+Without an argument, print the stored TwinCAT startup state as a decimal number.
+With one argument, set the state for the next OS startup: ``CONFIG`` (15),
+``RUN`` (5) or ``STOP`` (6), by name or number. The command uses the System
+Service (default port 10000). Writing the setting leaves the running state
+unchanged. If the setting cannot be read, the command reports an error.
+
 var [--type=<DATATYPE>] <variable name> [<value>]
 """""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""
 This command gives low level access to:
