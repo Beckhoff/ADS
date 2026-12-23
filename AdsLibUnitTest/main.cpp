@@ -13,6 +13,7 @@
 #include "NotificationDispatcher.h"
 #include "RingBuffer.h"
 #include "SymbolAccess.h"
+#include "SysServAccess.h"
 #include "wrap_endian.h"
 #if defined(BHF_ADS_TLS)
 #include "TlsSocket.h"
@@ -733,6 +734,19 @@ struct TestTcpSocket : test_base<TestTcpSocket> {
 			}
 			return total;
 		}
+
+		static void Send(SOCKET peer, const AoEHeader &header,
+				 const void *payload, uint32_t length)
+		{
+			const AmsTcpHeader tcpHeader{ static_cast<uint32_t>(
+				sizeof(header) + length) };
+			send(peer, reinterpret_cast<const char *>(&tcpHeader),
+			     static_cast<int>(sizeof(tcpHeader)), 0);
+			send(peer, reinterpret_cast<const char *>(&header),
+			     static_cast<int>(sizeof(header)), 0);
+			send(peer, reinterpret_cast<const char *>(payload),
+			     static_cast<int>(length), 0);
+		}
 	};
 
 	/** TcpSocket keeps its descriptor to itself, but we want to know
@@ -1380,19 +1394,6 @@ struct TestAdsNotification : test_base<TestAdsNotification> {
 		return attrib;
 	}
 
-	static void Send(SOCKET peer, const AoEHeader &header,
-			 const void *payload, uint32_t length)
-	{
-		const AmsTcpHeader tcpHeader{ static_cast<uint32_t>(
-			sizeof(header) + length) };
-		send(peer, reinterpret_cast<const char *>(&tcpHeader),
-		     static_cast<int>(sizeof(tcpHeader)), 0);
-		send(peer, reinterpret_cast<const char *>(&header),
-		     static_cast<int>(sizeof(header)), 0);
-		send(peer, reinterpret_cast<const char *>(payload),
-		     static_cast<int>(length), 0);
-	}
-
 	struct Listener : LoopbackPort {
 		Listener()
 		{
@@ -1451,7 +1452,8 @@ struct TestAdsNotification : test_base<TestAdsNotification> {
 				length,
 				0
 			};
-			Send(socket, notification, payload.data(), length);
+			LoopbackPort::Send(socket, notification, payload.data(),
+					   length);
 		}
 	};
 
@@ -1685,6 +1687,78 @@ struct TestAmsSocket : test_base<TestAmsSocket> {
 		uint8_t received[sizeof(data)];
 		testee.Read(received, sizeof(received));
 		fructose_assert(!memcmp(data, received, sizeof(data)));
+	}
+};
+
+struct TestStartupState : test_base<TestStartupState> {
+	using LoopbackPort = TestTcpSocket::LoopbackPort;
+	using Bytes = std::vector<uint8_t>;
+
+	// A normal ADS Read or Write, never a request to change the live state.
+	static bool Answer(SOCKET peer, uint16_t command, const Bytes &expected,
+			   const Bytes &reply)
+	{
+		uint8_t headers[sizeof(AmsTcpHeader) + sizeof(AoEHeader)];
+		if (LoopbackPort::Read(peer, sizeof(headers), headers) !=
+		    sizeof(headers)) {
+			return false;
+		}
+		const AoEHeader request{ headers + sizeof(AmsTcpHeader) };
+		Bytes payload(expected.size());
+		if (request.cmdId() != command ||
+		    request.targetPort() != 10000 ||
+		    request.length() != expected.size() ||
+		    LoopbackPort::Read(peer, payload.size(), payload.data()) !=
+			    payload.size() ||
+		    payload != expected) {
+			return false;
+		}
+		const auto length = static_cast<uint32_t>(reply.size());
+		const AoEHeader response{ request.sourceAddr(),
+					  request.sourcePort(),
+					  request.targetAddr(),
+					  request.targetPort(),
+					  command,
+					  length,
+					  request.invokeId() };
+		LoopbackPort::Send(peer, response, reply.data(), length);
+		return true;
+	}
+
+	void testStartupState(const std::string &)
+	{
+		LoopbackPort server;
+		server.Listen(1);
+		const bhf::ads::SysServAccess device{ server.address,
+						      { 127, 0, 0, 1, 220, 1 },
+						      0 };
+		const SOCKET peer = server.Accept();
+		auto served = std::async(std::launch::async, [peer]() {
+			// Index group 220, offset 1, four-byte state in little endian.
+			const Bytes read{ 220, 0, 0, 0, 1, 0, 0, 0, 4, 0, 0, 0 };
+			auto write = read;
+			write.insert(write.end(), { 5, 0, 0, 0 });
+			const bool ok =
+				Answer(peer, AoEHeader::READ, read,
+				       { 0, 0, 0, 0, 4, 0, 0, 0, 15, 0, 0,
+					 0 }) &&
+				Answer(peer, AoEHeader::WRITE, write,
+				       { 0, 0, 0, 0 }) &&
+				Answer(peer, AoEHeader::READ, read,
+				       { 0, 0, 0, 0, 2, 0, 0, 0, 15, 0 });
+			closesocket(peer);
+			return ok;
+		});
+		fructose_assert_eq(15u, device.GetStartupState());
+		fructose_assert_eq(0L, device.SetStartupState(ADSSTATE_RUN));
+		long status = ADSERR_NOERR;
+		try {
+			device.GetStartupState();
+		} catch (const AdsException &ex) {
+			status = ex.errorCode;
+		}
+		fructose_assert_eq(ADSERR_DEVICE_INVALIDDATA, status);
+		fructose_assert(served.get());
 	}
 };
 
@@ -3045,6 +3119,11 @@ int main()
 	ringBufferTest.add_test("testWriteChunk",
 				&TestRingBuffer::testWriteChunk);
 	failedTests += ringBufferTest.run();
+
+	TestStartupState startupStateTest;
+	startupStateTest.add_test("testStartupState",
+				  &TestStartupState::testStartupState);
+	failedTests += startupStateTest.run();
 
 	TestSymbolEntry symbolEntryTest(errorstream);
 	symbolEntryTest.add_test("testAllEmptyStrings",
