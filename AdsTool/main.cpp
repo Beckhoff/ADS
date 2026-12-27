@@ -236,6 +236,7 @@ COMMANDS:
 		--read is mandatory and a pure read request (AdsSyncReadReqEx2())
 		is send. If both, data through stdin and --read, are available,
 		a readwrite request will be send (AdsSyncReadWriteReqEx2()).
+		--read is a maximum; stdout contains only the bytes returned by the target.
 
                 Read 10 bytes from TC3 PLC index group 0x4040 offset 0x1 into a file:
 		$ adstool 5.24.37.144.1.1:851 raw --read=10 "0x4040" "0x1" > read.bin
@@ -745,7 +746,8 @@ int RunRaw(const AmsNetId netid, const uint16_t port,
 		return status;
 	}
 	bhf::ForceBinaryOutputOnWindows();
-	std::cout.write((const char *)readBuffer.data(), readBuffer.size());
+	std::cout.write(reinterpret_cast<const char *>(readBuffer.data()),
+			bytesRead);
 	return !std::cout.good();
 }
 

@@ -224,6 +224,15 @@ check_raw() {
 	_test_string="$(date +%F%T)"
 	readonly _test_string
 
+	# ADSIGRP_SYM_VERSION returns one byte even when the buffer is larger.
+	check raw --read=4 0xF008 0 </dev/null > "${tmpfile}"
+	local _size
+	_size="$(wc -c < "${tmpfile}")"
+	if ! test 1 -eq "${_size}"; then
+		printf 'Expected a one-byte symbol version, got %s bytes\n' "${_size}" >&2
+		return 1
+	fi
+
 	# get symbol handle from PLC, written as binary to file
 	printf 'MAIN.moreBytes' | check raw --read=4 0xF003 0 > "${tmpfile}"
 

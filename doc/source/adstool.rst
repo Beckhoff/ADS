@@ -278,6 +278,7 @@ request (AdsSyncWriteReqEx()). If no data is provided on stdin,
 --read is mandatory and a pure read request (AdsSyncReadReqEx2())
 is send. If both, data through stdin and --read, are available,
 a readwrite request will be send (AdsSyncReadWriteReqEx2()).
+``--read`` is a maximum; stdout contains only the bytes returned by the target.
 
 registry export <key>
 """""""""""""""""""""
