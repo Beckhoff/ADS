@@ -338,7 +338,7 @@ With one argument, set the state for the next OS startup: ``CONFIG`` (15),
 Service (default port 10000). Writing the setting leaves the running state
 unchanged. If the setting cannot be read, the command reports an error.
 
-var [--type=<DATATYPE>] <variable name> [<value>]
+var --type=<DATATYPE> <variable name> [<value>]
 """""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""
 This command gives low level access to:
 Reads/Write from/to a given PLC variable.
@@ -781,6 +781,6 @@ Use quotes to write special characters:
 
 .. code-block:: shell
 
-	$ adstool 5.24.37.144.1.1 var "MAIN.sString1" "STRING" "\"Hello World\""
-	$ adstool 5.24.37.144.1.1 var "MAIN.sString1" "STRING"
+	$ adstool 5.24.37.144.1.1 var --type=STRING "MAIN.sString1" "\"Hello World\""
+	$ adstool 5.24.37.144.1.1 var --type=STRING "MAIN.sString1"
 	"Hello World!"

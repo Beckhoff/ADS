@@ -332,7 +332,7 @@ COMMANDS:
 		With one argument, set the state for the next OS startup: CONFIG (15), RUN (5) or STOP (6), by name or number.
 		Writing the setting does not change the current state or restart TwinCAT.
 
-	var [--type=<DATATYPE>] <variable name> [<value>]
+	var --type=<DATATYPE> <variable name> [<value>]
 		Reads/Write from/to a given PLC variable.
 		If value is not set, a read operation will be executed. Otherwise 'value' will
 		be written to the variable.
@@ -373,8 +373,8 @@ COMMANDS:
 		Hello World!
 
 		Use quotes to write special characters:
-		$ adstool 5.24.37.144.1.1 var "MAIN.sString1" "STRING" "\"Hello World\""
-		$ adstool 5.24.37.144.1.1 var "MAIN.sString1" "STRING"
+		$ adstool 5.24.37.144.1.1 var --type=STRING "MAIN.sString1" "\"Hello World\""
+		$ adstool 5.24.37.144.1.1 var --type=STRING "MAIN.sString1"
 		"Hello World!"
 
 )";
@@ -911,6 +911,9 @@ int RunVar(const AmsNetId netid, const uint16_t port,
 		{ "DWORD", 4 }, { "LWORD", 8 }, { "STRING", 255 },
 	};
 	const auto type = params.Get<std::string>("--type");
+	if (type.empty()) {
+		usage("var requires --type=<DATATYPE>");
+	}
 	const auto it = typeMap.find(type);
 	if (typeMap.end() == it) {
 		LOG_ERROR(__FUNCTION__ << "(): Unknown TwinCAT type '" << type
