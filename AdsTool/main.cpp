@@ -585,9 +585,11 @@ int RunFingerprint(const std::string &remote)
 int RunNetId(const std::string &remote)
 {
 	AmsNetId netId;
-	bhf::ads::GetRemoteAddress(remote, netId);
-	std::cout << netId << '\n';
-	return 0;
+	const auto status = bhf::ads::GetRemoteAddress(remote, netId);
+	if (!status) {
+		std::cout << netId << '\n';
+	}
+	return status;
 }
 
 int RunPCIScan(const AmsNetId netid, const uint16_t port,
