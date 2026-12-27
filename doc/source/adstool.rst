@@ -310,16 +310,19 @@ Starts a new process <application> on the target device, optionally using the
 specified <commandline> and a different starting <directory>. For Windows
 targets, the --hidden flag can be used to hide the application window.
 
-state [--compare] [<value>...]
-"""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""
+state [<value>]
+"""""""""""""""
 Read or write the ADS state of the device at AmsPort (default 10000).
 Without a <value> the current state is printed. With one <value> that state is
-requested. With --compare nothing is written, we exit 0 when the current state
-is one of the given <value>s and non zero otherwise, which is what makes
---retry wait for a state.
+requested.
 ADS states are documented here:
 
 https://infosys.beckhoff.com/english.php?content=../content/1033/tc3_adsdll2/117556747.html
+
+state --compare <value> [<other>]
+"""""""""""""""""""""""""""""""""
+Read the state once and exit 0 if it matches either value, or nonzero if
+neither matches. This form never writes. Use ``--retry`` to wait for a match.
 
 sysserv reconfig [--timeout=<seconds>]
 """""""""""""""""""""""""""""""""""""""""

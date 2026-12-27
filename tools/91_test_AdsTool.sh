@@ -313,11 +313,22 @@ check_state() {
 		return 1
 	fi
 
+	# The same value twice must not turn into a single write.
+	if check state "${ADSSTATE_RUN}" "${ADSSTATE_RUN}"; then
+		printf 'state accepted two values without --compare\n' >&2
+		return 1
+	fi
+	if check state --compare 15 5 6; then
+		printf 'state --compare accepted three values\n' >&2
+		return 1
+	fi
+
 	# This might disconnect our ADS connection, so we ignore that expected error
 	check state "${ADSSTATE_RESET}" || true
 
 	# Now, wait until TwinCAT reaches RUN
 	check "--retry=${BHF_CI_ADS_RETRY_LIMIT}" state --compare 5
+	check state --compare 5 15
 
 	# And wait until the PLC is ready, too
 	${ads_tool} "${netid}:851" "--gw=${remote}" "--retry=${BHF_CI_ADS_RETRY_LIMIT}" state --compare 5

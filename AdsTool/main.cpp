@@ -25,7 +25,6 @@
 #include <cstring>
 #include <fstream>
 #include <iostream>
-#include <set>
 #include <thread>
 
 static int version()
@@ -298,13 +297,14 @@ COMMANDS:
 		List all files with details from the /var/log folder and write the result to /tmp/output.txt
 		$ adstool 5.24.37.144.1.1 startprocess --directory=/var/log /usr/bin/ls "-l --all > /tmp/output.txt"
 
-	state [--compare] [<value>...]
+	state [<value>]
+	state --compare <value> [<other>]
 		Read or write the ADS state of the device at AmsPort (default 10000).
 		ADS states are documented here:
 		https://infosys.beckhoff.com/english.php?content=../content/1033/tc3_adsdll2/117556747.html
 		Without a <value> the current state is printed. With one <value> that
 		state is requested. With --compare nothing is written, we exit 0 when
-		the current state is one of the given <value>s and non zero otherwise,
+		the current state matches either value and non zero otherwise,
 		which is what makes --retry wait for a state.
 	examples:
 		Check if TwinCAT is in RUN:
@@ -832,44 +832,47 @@ int RunState(const AmsNetId netid, const uint16_t port,
 	};
 	args.Parse(params);
 
-	std::set<int> stateList;
-	while (const auto value = args.Pop<const char *>()) {
-		const auto requestedState =
-			stateList.insert(std::stoi(value)).first;
-		if (*requestedState >= ADSSTATE::ADSSTATE_MAXSTATES) {
+	const bool compare = params.Get<bool>("--compare");
+	const auto value = args.Pop<const char *>(
+		compare ? "--compare requires a state" : "");
+	const auto other = compare ? args.Pop<const char *>() : nullptr;
+	if (args.Pop<const char *>()) {
+		usage("Use state [<value>] or state --compare <value> [<other>]");
+	}
+	const auto parseNumericState = [](const char *const text) {
+		const auto requestedState = std::stoi(text);
+		if (requestedState < 0 ||
+		    requestedState >= ADSSTATE::ADSSTATE_MAXSTATES) {
 			usage("Requested state '" +
-			      std::to_string(*requestedState) +
+			      std::to_string(requestedState) +
 			      "' exceeds max (" +
 			      std::to_string(ADSSTATE::ADSSTATE_MAXSTATES) +
 			      ")\n");
 		}
-	}
+		return static_cast<ADSSTATE>(requestedState);
+	};
+	const auto state = value ? parseNumericState(value) : ADSSTATE_INVALID;
+	const auto alternative = other ? parseNumericState(other) : state;
 	const auto device =
 		AdsDevice{ gw, netid, port ? port : uint16_t(10000) };
 	const auto oldState = device.GetState();
-	if (params.Get<bool>("--compare")) {
-		if (stateList.empty()) {
-			usage("--compare requires at least one state");
-		}
-		// TODO: switch to std::set::contains() with c++20
-		return stateList.end() == stateList.find(oldState.ads);
+	if (!value) {
+		std::cout << std::dec << static_cast<int>(oldState.ads) << '\n';
+		return 0;
+	}
+	if (compare) {
+		return oldState.ads != state && oldState.ads != alternative;
 	}
 
-	if (!stateList.empty()) {
-		try {
-			device.SetState(
-				static_cast<ADSSTATE>(*stateList.begin()),
-				oldState.device);
-		} catch (const AdsException &ex) {
-			// After a RUN/CONFIG mode change the target might not
-			// answer (AdsError 1861) or close our connection (26),
-			// ignore both
-			if ((ex.errorCode != 1861) && (ex.errorCode != 26)) {
-				throw;
-			}
+	try {
+		device.SetState(state, oldState.device);
+	} catch (const AdsException &ex) {
+		// After a RUN/CONFIG mode change the target might not
+		// answer (AdsError 1861) or close our connection (26),
+		// ignore both
+		if ((ex.errorCode != 1861) && (ex.errorCode != 26)) {
+			throw;
 		}
-	} else {
-		std::cout << std::dec << (int)oldState.ads << '\n';
 	}
 	return 0;
 }
