@@ -408,7 +408,7 @@ int RunDCDiag(const AmsNetId netid, const uint16_t port,
 	const auto command = args.Pop<std::string>(
 		"dc-diag command is missing (activate, deactivate, clear, print)");
 
-	auto device = bhf::ads::MasterDcStatAccess(gw, netid, port);
+	const auto device = bhf::ads::MasterDcStatAccess{ gw, netid, port };
 	if (!command.compare("activate")) {
 		return device.Activate();
 	} else if (!command.compare("deactivate")) {
@@ -431,10 +431,11 @@ int RunECat(const AmsNetId netid, const uint16_t port,
 		"ecat command is missing (list-masters, list-slaves)");
 
 	if (!command.compare("list-masters")) {
-		auto device = bhf::ads::ECatAccess(gw, netid, port);
+		const auto device = bhf::ads::ECatAccess{ gw, netid, port };
 		return device.ListECatMasters(std::cout);
 	} else if (!command.compare("list-slaves")) {
-		auto master = bhf::ads::ECatMasterAccess(gw, netid, port);
+		const auto master =
+			bhf::ads::ECatMasterAccess{ gw, netid, port };
 		return master.ListSlaves(std::cout);
 	}
 
@@ -447,7 +448,8 @@ int RunFile(const AmsNetId netid, const uint16_t port,
 	    const bhf::ads::GatewayConfig &gw, bhf::Commandline &args)
 {
 	const auto command = args.Pop<std::string>("file command is missing");
-	auto device = AdsDevice{ gw, netid, port ? port : uint16_t(10000) };
+	const auto device =
+		AdsDevice{ gw, netid, port ? port : uint16_t(10000) };
 
 	if (!command.compare("read")) {
 		const auto path = args.Pop<std::string>("path is missing");
@@ -553,7 +555,7 @@ int RunLicense(const AmsNetId netid, const uint16_t port,
 {
 	const auto command =
 		args.Pop<std::string>("license command is missing");
-	auto device = bhf::ads::LicenseAccess{ gw, netid, port };
+	const auto device = bhf::ads::LicenseAccess{ gw, netid, port };
 
 	if (!command.compare("onlineinfo")) {
 		return device.ShowOnlineInfo(std::cout);
@@ -605,7 +607,7 @@ int RunPLC(const AmsNetId netid, const uint16_t port,
 	   const bhf::ads::GatewayConfig &gw, bhf::Commandline &args)
 {
 	const auto command = args.Pop<std::string>("plc command is missing");
-	auto device = bhf::ads::SymbolAccess{ gw, netid, port };
+	const auto device = bhf::ads::SymbolAccess{ gw, netid, port };
 
 	if (!command.compare("read-symbol")) {
 		const auto name =
@@ -628,7 +630,7 @@ int RunRTime(const AmsNetId netid, const uint16_t port,
 	     const bhf::ads::GatewayConfig &gw, bhf::Commandline &args)
 {
 	const auto command = args.Pop<std::string>("rtime command is missing");
-	auto device = bhf::ads::RTimeAccess{ gw, netid, port };
+	const auto device = bhf::ads::RTimeAccess{ gw, netid, port };
 
 	if (!command.compare("read-latency")) {
 		return device.ShowLatency(RTIME_READ_LATENCY);
@@ -718,8 +720,9 @@ int RunRaw(const AmsNetId netid, const uint16_t port,
 		return -1;
 	}
 
-	auto device = AdsDevice{ gw, netid,
-				 port ? port : uint16_t(AMSPORT_R0_PLC_TC3) };
+	const auto device =
+		AdsDevice{ gw, netid,
+			   port ? port : uint16_t(AMSPORT_R0_PLC_TC3) };
 	long status = -1;
 	uint32_t bytesRead = 0;
 	if (!writeBuffer.size()) {
@@ -747,7 +750,8 @@ int RunRaw(const AmsNetId netid, const uint16_t port,
 int RunStartProcess(const AmsNetId netid, const uint16_t port,
 		    const bhf::ads::GatewayConfig &gw, bhf::Commandline &args)
 {
-	auto device = AdsDevice{ gw, netid, port ? port : uint16_t(10000) };
+	const auto device =
+		AdsDevice{ gw, netid, port ? port : uint16_t(10000) };
 
 	bhf::ParameterList params = {
 		{ "--directory" },
@@ -836,7 +840,8 @@ int RunState(const AmsNetId netid, const uint16_t port,
 			      ")\n");
 		}
 	}
-	auto device = AdsDevice{ gw, netid, port ? port : uint16_t(10000) };
+	const auto device =
+		AdsDevice{ gw, netid, port ? port : uint16_t(10000) };
 	const auto oldState = device.GetState();
 	if (params.Get<bool>("--compare")) {
 		if (stateList.empty()) {
@@ -912,8 +917,9 @@ int RunVar(const AmsNetId netid, const uint16_t port,
 	}
 	const auto size = it->second;
 
-	auto device = AdsDevice{ gw, netid,
-				 port ? port : uint16_t(AMSPORT_R0_PLC_TC3) };
+	const auto device =
+		AdsDevice{ gw, netid,
+			   port ? port : uint16_t(AMSPORT_R0_PLC_TC3) };
 	const auto handle = device.GetHandle(name);
 
 	if (!value) {
