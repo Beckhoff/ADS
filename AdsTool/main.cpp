@@ -551,8 +551,9 @@ int RunRegistry(const AmsNetId netid, const uint16_t port,
 int RunLicense(const AmsNetId netid, const uint16_t port,
 	       const bhf::ads::GatewayConfig &gw, bhf::Commandline &args)
 {
+	const auto command =
+		args.Pop<std::string>("license command is missing");
 	auto device = bhf::ads::LicenseAccess{ gw, netid, port };
-	const auto command = args.Pop<std::string>();
 
 	if (!command.compare("onlineinfo")) {
 		return device.ShowOnlineInfo(std::cout);
@@ -603,8 +604,8 @@ int RunPCIScan(const AmsNetId netid, const uint16_t port,
 int RunPLC(const AmsNetId netid, const uint16_t port,
 	   const bhf::ads::GatewayConfig &gw, bhf::Commandline &args)
 {
-	auto device = bhf::ads::SymbolAccess{ gw, netid, port };
 	const auto command = args.Pop<std::string>("plc command is missing");
+	auto device = bhf::ads::SymbolAccess{ gw, netid, port };
 
 	if (!command.compare("read-symbol")) {
 		const auto name =
