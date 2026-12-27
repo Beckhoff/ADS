@@ -318,7 +318,7 @@ check_state() {
 		printf 'state accepted two values without --compare\n' >&2
 		return 1
 	fi
-	if check state --compare 15 5 6; then
+	if check state --compare CONFIG RUN STOP; then
 		printf 'state --compare accepted three values\n' >&2
 		return 1
 	fi
@@ -327,8 +327,8 @@ check_state() {
 	check state "${ADSSTATE_RESET}" || true
 
 	# Now, wait until TwinCAT reaches RUN
-	check "--retry=${BHF_CI_ADS_RETRY_LIMIT}" state --compare 5
-	check state --compare 5 15
+	check "--retry=${BHF_CI_ADS_RETRY_LIMIT}" state --compare RUN
+	check state --compare CONFIG RUN
 
 	# And wait until the PLC is ready, too
 	${ads_tool} "${netid}:851" "--gw=${remote}" "--retry=${BHF_CI_ADS_RETRY_LIMIT}" state --compare 5

@@ -312,9 +312,9 @@ targets, the --hidden flag can be used to hide the application window.
 
 state [<value>]
 """""""""""""""
-Read or write the ADS state of the device at AmsPort (default 10000).
-Without a <value> the current state is printed. With one <value> that state is
-requested.
+Without a value, print the current ADS state of the device as a decimal number
+(default port 10000). With one value, request that state. Use a decimal ADS
+state number or the uppercase name ``CONFIG`` (15), ``RUN`` (5) or ``STOP`` (6).
 ADS states are documented here:
 
 https://infosys.beckhoff.com/english.php?content=../content/1033/tc3_adsdll2/117556747.html
@@ -723,13 +723,13 @@ Switch TwinCAT to CONFIG mode by requesting RECONFIG (16).
 .. code-block:: shell
 
 	$ adstool 5.24.37.144.1.1 state 16
-	$ adstool 5.24.37.144.1.1 --retry=60 state --compare 15
+	$ adstool 5.24.37.144.1.1 --retry=60 state --compare CONFIG
 
 Wait about one minute for TwinCAT to report either RUN or CONFIG mode:
 
 .. code-block:: shell
 
-	$ adstool 5.24.37.144.1.1 --retry=60 state --compare 5 15
+	$ adstool 5.24.37.144.1.1 --retry=60 state --compare CONFIG RUN
 
 sysserv
 """""""

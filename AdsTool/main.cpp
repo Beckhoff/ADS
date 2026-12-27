@@ -300,13 +300,12 @@ COMMANDS:
 
 	state [<value>]
 	state --compare <value> [<other>]
-		Read or write the ADS state of the device at AmsPort (default 10000).
+		Without a value, print the current ADS state as a decimal number (default port 10000).
+		With one value, request that ADS state. Use a decimal ADS state number or CONFIG, RUN or STOP.
+		With --compare, read once and exit 0 if either value matches. No state is written.
+		Use --retry to wait for a match.
 		ADS states are documented here:
 		https://infosys.beckhoff.com/english.php?content=../content/1033/tc3_adsdll2/117556747.html
-		Without a <value> the current state is printed. With one <value> that
-		state is requested. With --compare nothing is written, we exit 0 when
-		the current state matches either value and non zero otherwise,
-		which is what makes --retry wait for a state.
 	examples:
 		Check if TwinCAT is in RUN:
 		$ adstool 5.24.37.144.1.1 state
@@ -314,10 +313,10 @@ COMMANDS:
 
 		Switch TwinCAT to CONFIG mode by requesting RECONFIG (16).
 		$ adstool 5.24.37.144.1.1 state 16
-		$ adstool 5.24.37.144.1.1 --retry=60 state --compare 15
+		$ adstool 5.24.37.144.1.1 --retry=60 state --compare CONFIG
 
 		Wait about one minute for TwinCAT to report either RUN or CONFIG mode:
-		$ adstool 5.24.37.144.1.1 --retry=60 state --compare 5 15
+		$ adstool 5.24.37.144.1.1 --retry=60 state --compare CONFIG RUN
 
 	sysserv reconfig [--timeout=<seconds>]
 		Trigger TwinCAT reconfig and wait until it finished.
@@ -854,20 +853,8 @@ int RunState(const AmsNetId netid, const uint16_t port,
 	if (args.Pop<const char *>()) {
 		usage("Use state [<value>] or state --compare <value> [<other>]");
 	}
-	const auto parseNumericState = [](const char *const text) {
-		const auto requestedState = std::stoi(text);
-		if (requestedState < 0 ||
-		    requestedState >= ADSSTATE::ADSSTATE_MAXSTATES) {
-			usage("Requested state '" +
-			      std::to_string(requestedState) +
-			      "' exceeds max (" +
-			      std::to_string(ADSSTATE::ADSSTATE_MAXSTATES) +
-			      ")\n");
-		}
-		return static_cast<ADSSTATE>(requestedState);
-	};
-	const auto state = value ? parseNumericState(value) : ADSSTATE_INVALID;
-	const auto alternative = other ? parseNumericState(other) : state;
+	const auto state = value ? ParseState(value) : ADSSTATE_INVALID;
+	const auto alternative = other ? ParseState(other) : state;
 	const auto device =
 		AdsDevice{ gw, netid, port ? port : uint16_t(10000) };
 	const auto oldState = device.GetState();
