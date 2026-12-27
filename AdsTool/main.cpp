@@ -22,6 +22,7 @@
 #include "bhf/WindowsQuirks.h"
 #include "bhf/wrap_filesystem.h"
 #include <algorithm>
+#include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <iostream>
@@ -649,6 +650,26 @@ int RunRTime(const AmsNetId netid, const uint16_t port,
 		return -1;
 	}
 }
+static ADSSTATE ParseState(const std::string &value)
+{
+	if (!value.compare("CONFIG")) {
+		return ADSSTATE_CONFIG;
+	}
+	if (!value.compare("RUN")) {
+		return ADSSTATE_RUN;
+	}
+	if (!value.compare("STOP")) {
+		return ADSSTATE_STOP;
+	}
+	const char *const begin = value.c_str();
+	char *end;
+	const long state = std::strtol(begin, &end, 10);
+	if (end == begin || *end || state < 0 || state >= ADSSTATE_MAXSTATES) {
+		usage("Invalid ADS state '" + value + "'");
+	}
+	return static_cast<ADSSTATE>(state);
+}
+
 int RunSysServ(const AmsNetId netid, const uint16_t port,
 	       const bhf::ads::GatewayConfig &gw, bhf::Commandline &args)
 {
@@ -675,15 +696,9 @@ int RunSysServ(const AmsNetId netid, const uint16_t port,
 			return !std::cout.good();
 		}
 
-		const std::string name{ value };
-		ADSSTATE state;
-		if (!name.compare("CONFIG") || !name.compare("15")) {
-			state = ADSSTATE_CONFIG;
-		} else if (!name.compare("RUN") || !name.compare("5")) {
-			state = ADSSTATE_RUN;
-		} else if (!name.compare("STOP") || !name.compare("6")) {
-			state = ADSSTATE_STOP;
-		} else {
+		const auto state = ParseState(value);
+		if (state != ADSSTATE_CONFIG && state != ADSSTATE_RUN &&
+		    state != ADSSTATE_STOP) {
 			usage("startup state must be CONFIG (15), RUN (5) or STOP (6)");
 		}
 		return device.SetStartupState(state);
