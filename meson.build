@@ -167,6 +167,13 @@ adslibunittest = executable('AdsLibUnitTest',
 
 test('unit', adslibunittest)
 
+# Link the symbol tests separately so they can supply an in-memory AdsDevice.
+signed_symbols = executable('SignedSymbols',
+  'AdsLibUnitTest/SignedSymbols.cpp',
+  dependencies: adslib_dep,
+)
+test('signed symbols', signed_symbols)
+
 adslibooitest = executable('AdsLibOOITest',
   'AdsLibOOITest/main.cpp',
   include_directories: inc,
