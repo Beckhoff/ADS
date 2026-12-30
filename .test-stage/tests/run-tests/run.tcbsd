@@ -9,11 +9,8 @@ script_path="$(cd "$(dirname "$0")" && pwd)"
 readonly script_path
 readonly test_device="${1?Missing <test-device>}"
 
-# Copy all necessary files from test-runner container into the test-device.
-scp -r \
-	"${CI_PROJECT_DIR}/"* \
-	"${CI_PROJECT_DIR}/".ci \
-	"Administrator@${test_device}:"
+# Copy the tracked project files from the test-runner container into the test-device.
+git -C "${CI_PROJECT_DIR}" archive HEAD | ssh "Administrator@${test_device}" tar -xf -
 
 # Run our generic tests within the QEMU test-device. For this to work we have
 # to use the IP of the VM host, because the ADS ports are forwarded directly
