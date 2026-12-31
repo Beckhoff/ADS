@@ -15,6 +15,8 @@ case "${CI_JOB_NAME}" in
 		;;
 	*i686*)
 		BHF_CI_MESON_OPTIONS='--cross-file meson.cross.amd64-linux.i686'
+		export QEMU_LD_PREFIX='/usr/i686-linux-gnu'
+		export QEMU_USER_EMULATION='qemu-i386'
 		;;
 	*mips*)
 		BHF_CI_MESON_OPTIONS='--cross-file meson.cross.amd64-linux.mips'

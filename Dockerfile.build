@@ -19,17 +19,3 @@ RUN apt-get update \
         && rm -rf /var/lib/apt/lists/* \
         && rm -rf /var/cache/apt/* \
 	# END OF LIST
-
-# We have no i386 synced into our deb-mirror, so here we go and hack the apt
-# configuration to use upstream servers. This should be okay until somebody
-# tries to use this container as a basis for another one.
-RUN rm /etc/apt/sources.list.d/*
-RUN printf 'deb https://deb.debian.org/debian trixie main contrib non-free-firmware\n' > /etc/apt/sources.list.d/i386.list
-RUN dpkg --add-architecture i386
-RUN apt-get update \
-        && apt-get install --yes --no-install-recommends \
-		libc6:i386 \
-		libstdc++6:i386 \
-        && rm -rf /var/lib/apt/lists/* \
-        && rm -rf /var/cache/apt/* \
-	# END OF LIST
