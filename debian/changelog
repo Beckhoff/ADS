@@ -1,3 +1,43 @@
+adstool (113.0.40-1) trixie; urgency=medium
+
+  * debian: link tcadstool manpage to adstool
+  * AdsTool: accept named states in state
+  * AdsTool: extract ADS state parsing into ParseState()
+  * AdsTool: limit state --compare to two values
+  * AdsTool: write only the bytes returned by raw
+  * AdsTool: make the required var type explicit
+  * AdsTool: propagate NetId discovery errors
+  * AdsTool: make command-local devices const
+  * AdsTool: require the subcommand before connecting
+  * AdsLibUnitTest: check the startup-state exchange
+  * AdsTool: add sysserv startup-state
+  * AdsLibUnitTest: pop a field at an odd offset
+  * Frame: pop fields from unaligned offsets
+  * AdsLibUnitTest: check the wire bytes of ADS scalars
+  * wrap_endian: convert wide and unaligned ADS fields
+  * AdsLibUnitTest: cover std::function callbacks
+  * AdsDevice: accept std::function notification callbacks
+  * AdsDevice: prepare the handle before subscribing
+  * NotificationDispatcher: avoid joining the current thread
+  * AdsLibUnitTest: check the handle used to unsubscribe
+  * AdsDevice: keep notification handles in host order
+  * cmake: don't export the C API from TcAdsLib
+  * AdsLibUnitTest: cover reading after a reset by the peer
+  * Sockets: fail reads on any error but a retry
+  * AdsLibUnitTest: cover reconnecting a gateway
+  * AmsRouter: replace connections the peer closed
+  * AdsLibUnitTest: cover routes sharing a connection
+  * AmsRouter: count routes per AmsNetId
+  * AdsLibUnitTest: cover deleting a route in use
+  * AmsRouter: keep connections alive while in use
+  * AdsLibUnitTest: cover notifications of a deleted route
+  * AmsConnection: detach dispatchers on destruction
+  * AdsLibUnitTest: cover a response the peer cut off
+  * AmsConnection: fail responses the peer cut off
+  * PLC-TestProject: drop Tc3_Interfaces library
+
+ -- Patrick Bruenn <p.bruenn@beckhoff.com>  Thu, 31 Dec 2026 13:17:09 +0000
+
 adstool (113.0.39-1) trixie; urgency=medium
 
   * AdsTool: add ecat list-slaves
