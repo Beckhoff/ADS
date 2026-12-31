@@ -216,6 +216,9 @@ int SymbolAccess::Read(const std::string &name, std::ostream &os) const
 	case 0x5: //LREAL
 		return print(double{});
 
+	case 0x10: // SINT
+		return print(int8_t{});
+
 	case 0x11: // BYTE
 	case 0x21: // BOOL
 		return print(uint8_t{});
@@ -225,6 +228,9 @@ int SymbolAccess::Read(const std::string &name, std::ostream &os) const
 
 	case 0x13: // DWORD, UDINT
 		return print(uint32_t{});
+
+	case 0x14: // LINT
+		return print(int64_t{});
 
 	case 0x15: // LWORD, ULINT
 		return print(uint64_t{});
@@ -260,6 +266,26 @@ int SymbolAccess::Write(const SymbolEntry &entry, const std::string &v) const
 	}
 
 	value = bhf::ads::htole(value);
+	return device.WriteReqEx(entry.header.iGroup, entry.header.iOffs,
+				 sizeof(value), &value);
+}
+
+template <>
+int SymbolAccess::Write<int8_t>(const SymbolEntry &entry,
+				const std::string &v) const
+{
+	// Stream extraction treats int8_t as a character.
+	const auto asHex = (v.npos != v.rfind("0x", 0));
+	std::istringstream converter(v);
+	int16_t integer_value = {};
+	converter >> (asHex ? std::hex : std::dec) >> integer_value;
+	if (converter.fail() ||
+	    integer_value < std::numeric_limits<int8_t>::min() ||
+	    integer_value > std::numeric_limits<int8_t>::max()) {
+		LOG_ERROR(__FUNCTION__ << "() invalid SINT '" << v << "'\n");
+		return ADSERR_DEVICE_INVALIDDATA;
+	}
+	const auto value = static_cast<int8_t>(integer_value);
 	return device.WriteReqEx(entry.header.iGroup, entry.header.iOffs,
 				 sizeof(value), &value);
 }
@@ -334,6 +360,9 @@ int SymbolAccess::Write(const std::string &name, const std::string &value) const
 	case 0x5: //LREAL
 		return Write<double>(entry, value);
 
+	case 0x10: // SINT
+		return Write<int8_t>(entry, value);
+
 	case 0x11: // BYTE
 	case 0x21: // BOOL
 		return Write<uint8_t>(entry, value);
@@ -343,6 +372,9 @@ int SymbolAccess::Write(const std::string &name, const std::string &value) const
 
 	case 0x13: // DWORD, UDINT
 		return Write<uint32_t>(entry, value);
+
+	case 0x14: // LINT
+		return Write<int64_t>(entry, value);
 
 	case 0x15: // LWORD, ULINT
 		return Write<uint64_t>(entry, value);
